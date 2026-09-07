@@ -24,9 +24,10 @@ import { CliAgentProvider } from './CliAgentProvider.js';
 import { IdeAgentProvider } from './IdeAgentProvider.js';
 import { McpAgentProvider } from './McpAgentProvider.js';
 import { CursorSdkAgentProvider } from './CursorSdkAgentProvider.js';
+import { CodexAgentProvider } from './CodexAgentProvider.js';
 
 export { AgentProvider } from './AgentProvider.js';
-export { LocalAgentProvider, HttpAgentProvider, CliAgentProvider, IdeAgentProvider, McpAgentProvider, CursorSdkAgentProvider };
+export { LocalAgentProvider, HttpAgentProvider, CliAgentProvider, IdeAgentProvider, McpAgentProvider, CursorSdkAgentProvider, CodexAgentProvider };
 
 /**
  * @param {object} options
@@ -42,6 +43,7 @@ export function createDefaultProviders({ implementations = {}, cwd = process.cwd
     cli: new CliAgentProvider({ cwd }),
     mcp: new McpAgentProvider({ cwd }),
     ide: new IdeAgentProvider({ mode: developer.mode ?? 'current' }),
-    cursor: new CursorSdkAgentProvider({ cwd })
+    cursor: new CursorSdkAgentProvider({ cwd }),
+    codex: new CodexAgentProvider()
   };
 }
