@@ -29,9 +29,7 @@ export function normalizeTaskRuntimeProvider(value, fallback = 'cursor') {
 }
 
 /**
- * Durable task execution backend. Cursor is the shipped runtime; Codex is a
- * reserved entry whose invoke path exists so WeCom / TaskManager can route to
- * it without the SDK wiring.
+ * Durable task execution backend: Cursor SDK or local Codex CLI.
  */
 export function createTaskRuntime(provider, options = {}) {
   const kind = normalizeTaskRuntimeProvider(provider);
