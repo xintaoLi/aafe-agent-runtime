@@ -48,6 +48,7 @@ Load only the domain skill that matches the current task. Common domain hints:
 - routes / pages / module boundaries / architecture map -> architecture skill or `.ai-agent/skills/architecture-on-demand.md`
 - entry / build tool / AST module map -> `.ai-agent/skills/project-architecture-locator.md` then architecture-on-demand
 - dataflow / store / API flow / impact edges -> `.ai-agent/skills/dataflow-on-demand.md`
+- quoted chat records / production URLs / “分析这里的问题” -> `.ai-agent/skills/incident-context-analysis.md`
 - conventions / coding patterns / lint / tests -> coding-patterns or conventions skill
 - knowledge update / project skill maintenance / self-growing docs -> self-update skill
 

@@ -1,6 +1,6 @@
 {
   "name": "@aafe/agent-runtime",
-  "version": "0.2.27",
+  "version": "0.2.28",
   "description": "Universal Frontend Architecture Runtime for architecture-aware AI coding agents.",
   "type": "module",
   "bin": {
@@ -67,7 +67,8 @@
     "test:git-https-auth": "node ./scripts/test-git-https-auth.js",
     "test:sdd": "node ./scripts/test-sdd.js",
     "test:agent-mode": "node ./scripts/test-agent-mode.js",
-    "test:project-context": "node ./scripts/test-project-context.js"
+    "test:project-context": "node ./scripts/test-project-context.js",
+    "test:bridge": "node ./scripts/test-bridge.js"
   },
   "keywords": [
     "ai-agent",

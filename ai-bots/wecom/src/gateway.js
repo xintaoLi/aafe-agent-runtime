@@ -98,6 +98,13 @@ export function createWeComGateway({
     onText(handler) {
       client.on?.('message.text', handler);
     },
+    onUnknownMessage(handler) {
+      client.on?.('message', (frame) => {
+        const type = String(frame?.body?.msgtype ?? '');
+        if (['text', 'image', 'file', 'voice', 'video', 'mixed'].includes(type)) return;
+        handler(frame);
+      });
+    },
     onMedia(handler) {
       for (const event of ['message.image', 'message.file', 'message.voice', 'message.video', 'message.mixed']) {
         client.on?.(event, handler);

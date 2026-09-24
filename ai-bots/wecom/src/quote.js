@@ -18,6 +18,8 @@
  * IN THE SOFTWARE.
  */
 
+import { parseWeComUnknownMessage } from './media.js';
+
 /**
  * WeCom hands us the quoted message as a content snapshot under `body.quote`
  * and never its msgid, so a reference can only be followed by reading what the
@@ -47,19 +49,48 @@ const TASK_ID_IN_TEXT_ALL = /\btask-(?:\d{14}|wecom-[0-9a-f]{16})-[0-9a-f]{8}\b/
  * task ending in it before the reference counts.
  */
 const TASK_SUFFIX_IN_TEXT = /(?<![0-9a-z_-])#?([0-9a-f]{8})(?![0-9a-z_-])/gi;
+const UNAVAILABLE_QUOTE = /^\s*[\[【]?(?:该消息类型)?(?:暂不|不)(?:能|可)(?:展示|显示|解析)[\]】]?\s*$/i;
 
 /**
- * @returns {{ present: boolean, msgtype: string|null, text: string, note: string|null }}
+ * @returns {{ present: boolean, unavailable: boolean, msgtype: string|null, text: string, note: string|null, assets: object[] }}
  */
 export function parseWeComQuote(frame = {}) {
   const quote = frame?.body?.quote;
   if (!quote || typeof quote !== 'object') {
-    return { present: false, msgtype: null, text: '', note: null };
+    return { present: false, unavailable: false, msgtype: null, text: '', note: null, assets: [] };
   }
   const msgtype = nonEmpty(quote.msgtype);
-  const text = quoteText(quote);
+  const rawText = quoteText(quote);
+  const assets = quoteAssets(quote);
+  // A merged chat record is rendered by the desktop client, but the AIBot
+  // callback currently degrades its quote to a text placeholder. Treating the
+  // placeholder as evidence caused the Agent to invent a target from unrelated
+  // repository failures. Preserve the fact that a quote exists, but never pass
+  // the placeholder itself to intent routing or task creation.
+  const unavailable = UNAVAILABLE_QUOTE.test(rawText);
+  const text = unavailable ? '' : rawText;
   const messageId = nonEmpty(quote.msgid ?? quote.message_id ?? quote.messageId ?? quote.origin_msgid ?? quote.original_msgid);
-  return { present: true, msgtype, messageId, text, note: quoteNote(msgtype, text) };
+  return {
+    present: true,
+    unavailable,
+    msgtype,
+    messageId,
+    text,
+    note: unavailable ? '企微未向机器人提供被引用消息的正文' : quoteNote(msgtype, text, assets),
+    assets
+  };
+}
+
+/**
+ * Whether a request can be acted on without reading an unavailable quote.
+ * URLs, stack traces/error codes and a concrete multi-clause symptom are
+ * standalone evidence; deictic requests such as “分析这里” are not.
+ */
+export function hasStandaloneAnalysisContext(text) {
+  const value = String(text ?? '').trim();
+  if (/https?:\/\/\S+/i.test(value)) return true;
+  if (/\b(?:error|exception|traceback|enoent|econn\w*|[45]\d\d)\b|报错[:：]|错误码[:：]/i.test(value)) return true;
+  return value.length >= 80 && /(?:现象|问题|导致|无法|失败|异常|期望|实际)/.test(value);
 }
 
 export function scanTaskId(text) {
@@ -109,10 +140,45 @@ function quoteText(quote) {
   for (const item of quote.mixed?.msg_item ?? []) {
     if (item?.text?.content) parts.push(String(item.text.content));
   }
+  // Merged chat records are not included in the SDK's QuoteContent union, but
+  // current clients can still place their raw card snapshot under body.quote.
+  // Reuse the conservative unknown-message extractor so title, summary, URL
+  // and nested text reach the task without protocol credentials.
+  if (!parts.length && !['text', 'image', 'mixed', 'voice', 'file', 'video'].includes(String(quote.msgtype ?? ''))) {
+    const parsed = parseWeComUnknownMessage({ body: quote });
+    if (parsed.text) parts.push(parsed.text);
+  }
   return parts.join('\n').trim();
 }
 
-function quoteNote(msgtype, text) {
+function quoteAssets(quote) {
+  const assets = [];
+  if (quote.image?.url) assets.push(toQuoteAsset('image', quote.image));
+  if (quote.file?.url) assets.push(toQuoteAsset('file', quote.file));
+  if (quote.video?.url) assets.push(toQuoteAsset('video', quote.video));
+  for (const item of quote.mixed?.msg_item ?? quote.mixed?.msgItem ?? []) {
+    if (item?.msgtype === 'image' && item.image?.url) assets.push(toQuoteAsset('image', item.image));
+    if (item?.msgtype === 'file' && item.file?.url) assets.push(toQuoteAsset('file', item.file));
+    if (item?.msgtype === 'video' && item.video?.url) assets.push(toQuoteAsset('video', item.video));
+  }
+  return assets;
+}
+
+function toQuoteAsset(type, value = {}) {
+  return {
+    type,
+    url: value.url,
+    aeskey: value.aeskey ?? value.aes_key ?? null,
+    filename: value.filename ?? value.name ?? null
+  };
+}
+
+function quoteNote(msgtype, text, assets = []) {
+  if (assets.length) {
+    const images = assets.filter((item) => item.type === 'image').length;
+    const files = assets.length - images;
+    return `引用消息包含${images ? `${images}张图片` : ''}${images && files ? '、' : ''}${files ? `${files}个文件` : ''}`;
+  }
   const label = MEDIA_LABEL[msgtype];
   if (label && !text) return `引用了一条${label}消息`;
   if (!text) return '引用了一条消息';

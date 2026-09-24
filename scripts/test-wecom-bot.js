@@ -73,7 +73,8 @@ import {
   parseIntent
 } from '../ai-bots/wecom/src/understand.js';
 import { createWeComLogger, resolveWeComLogConfig, sanitizeLogValue } from '../ai-bots/wecom/src/logger.js';
-import { inferMediaType, mediaRequirement, parseWeComMedia } from '../ai-bots/wecom/src/media.js';
+import { inferMediaType, mediaRequirement, parseWeComMedia, parseWeComUnknownMessage } from '../ai-bots/wecom/src/media.js';
+import { createInboundContextBuffer, mergeInboundContext } from '../ai-bots/wecom/src/inboundContext.js';
 import { createMessageDedup } from '../ai-bots/wecom/src/dedup.js';
 import { createWeComGateway } from '../ai-bots/wecom/src/gateway.js';
 import { handleWeComMessage, REUSE_ANALYSIS_TEXT, THINKING_TEXT } from '../ai-bots/wecom/src/handler.js';
@@ -99,7 +100,13 @@ import {
 } from '../ai-bots/wecom/src/ui.js';
 import { resolveTaskAnchor } from '../ai-bots/wecom/src/context.js';
 import { extractKeywords, leadingCandidate, scoreTaskCandidates } from '../ai-bots/wecom/src/candidates.js';
-import { parseWeComQuote, scanTaskId, scanTaskIds, scanTaskSuffixes } from '../ai-bots/wecom/src/quote.js';
+import {
+  hasStandaloneAnalysisContext,
+  parseWeComQuote,
+  scanTaskId,
+  scanTaskIds,
+  scanTaskSuffixes
+} from '../ai-bots/wecom/src/quote.js';
 import { resolveWeComAction } from '../ai-bots/wecom/src/resolver.js';
 import { conversationIdFromFrame, sessionKeyFromSource, sourceFromFrame } from '../ai-bots/wecom/src/session.js';
 
@@ -872,6 +879,82 @@ assert.equal(scanTaskId(parsedQuote.text), 'task-20260903124651-e441a17b');
 assert.equal(parseWeComQuote(textFrame).present, false);
 assert.equal(parseWeComQuote({ body: { quote: { msgtype: 'image', image: {} } } }).note, '引用了一条图片消息');
 assert.equal(parseWeComQuote({ body: { quote: { msgtype: 'voice', voice: { content: '再加个开关' } } } }).text, '再加个开关');
+const quotedMixedImages = parseWeComQuote({
+  body: {
+    quote: {
+      msgtype: 'mixed',
+      mixed: {
+        msg_item: [
+          { msgtype: 'text', text: { content: '你能解析这里面内容吗' } },
+          { msgtype: 'image', image: { url: 'https://example.test/one', aeskey: 'key-1' } },
+          { msgtype: 'image', image: { url: 'https://example.test/two', aeskey: 'key-2' } }
+        ]
+      }
+    }
+  }
+});
+assert.equal(quotedMixedImages.assets.length, 2);
+assert.deepEqual(quotedMixedImages.assets.map((item) => item.aeskey), ['key-1', 'key-2']);
+assert.equal(quotedMixedImages.note, '引用消息包含2张图片');
+const forwardedQuote = parseWeComQuote({
+  body: {
+    quote: {
+      msgtype: 'chat_record',
+      chat_record: {
+        title: 'horacechen 和 jayjhwu 的聊天记录',
+        item_list: [{ content: 'https://bklog.woa.com/#/retrieve/112717?spaceUid=bkcc_639' }]
+      }
+    }
+  }
+});
+assert.equal(forwardedQuote.present, true);
+assert.match(forwardedQuote.text, /聊天记录[\s\S]*retrieve\/112717/);
+const unavailableChatRecord = parseWeComQuote({
+  body: {
+    quote: { msgtype: 'text', text: { content: '[该消息类型暂不能展示]' } }
+  }
+});
+assert.equal(unavailableChatRecord.present, true);
+assert.equal(unavailableChatRecord.unavailable, true);
+assert.equal(unavailableChatRecord.text, '');
+assert.match(unavailableChatRecord.note, /未向机器人提供/);
+assert.equal(hasStandaloneAnalysisContext('分析下这里面的问题，看下是哪里导致的'), false);
+assert.equal(hasStandaloneAnalysisContext('分析 https://bklog.woa.com/#/retrieve/112717 看下是哪里导致的'), true);
+let unavailableReply = '';
+const unavailableManager = createFakeManager();
+const unavailableResult = await handleWeComMessage({
+  ...textFrame,
+  body: {
+    ...textFrame.body,
+    msgid: 'unavailable-chat-record',
+    text: { content: '分析下这里面的问题，看下是哪里导致的' },
+    quote: { msgtype: 'text', text: { content: '[该消息类型暂不能展示]' } }
+  }
+}, {
+  manager: unavailableManager,
+  replyAck: async (_frame, content) => { unavailableReply = content; },
+  config: {},
+  logger: { event() {}, error() {} }
+});
+assert.equal(unavailableResult.reason, 'quoted-content-unavailable');
+assert.match(unavailableReply, /未创建分析任务[\s\S]*直接粘贴聊天文字/);
+assert.equal(unavailableManager.tasks.length, 0);
+const quotedAnalysisManager = createFakeManager();
+const quotedAnalysis = await resolveWeComAction({
+  type: 'create',
+  requirement: '分析下这里面的问题，看下是哪里导致的',
+  intent: { kind: 'analysis', needsCode: true }
+}, {
+  source: { type: 'wecom', conversationId: 'user-a', chattype: 'single', userId: 'user-a', messageId: 'quoted-analysis' },
+  quote: forwardedQuote,
+  repository: 'owner/repo',
+  workspace: { id: 'local', cwd: '/tmp/repo', repository: 'owner/repo', baseBranch: 'main' },
+  workspaceSelected: true
+}, quotedAnalysisManager);
+assert.match(quotedAnalysis.task.requirement, /引用的线上问题上下文[\s\S]*retrieve\/112717/);
+assert.match(quotedAnalysis.task.requirement, /不得用仓库中偶然发现的其他报错/);
+assert.match(quotedAnalysis.task.requirement, /阅读完整对话与附件[\s\S]*形成一段可独立理解的问题摘要/);
+assert.match(quotedAnalysis.task.requirement, /生成本次任务定义[\s\S]*不要只解析 URL/);
 // The loose id pattern the command parser accepts would match ordinary words,
 // so this one is anchored to the generated shape.
 assert.equal(scanTaskId('继续 task-abc：补充'), null);
@@ -2337,6 +2420,12 @@ const gateway = createWeComGateway({
 });
 gateway.connect();
 assert.equal(gateway.client.connected, true);
+let unknownFrame = null;
+gateway.onUnknownMessage((frame) => { unknownFrame = frame; });
+gateway.client.handlers.get('message')({ body: { msgtype: 'chat_record' } });
+assert.equal(unknownFrame.body.msgtype, 'chat_record');
+gateway.client.handlers.get('message')({ body: { msgtype: 'text' } });
+assert.equal(unknownFrame.body.msgtype, 'chat_record');
 await gateway.replyAck({ headers: { req_id: 'r1' } }, 'ack');
 assert.equal(gateway.client.replyBody.body.stream.finish, true);
 assert.equal(gateway.client.replyBody.body.stream.content, 'ack');
@@ -2493,6 +2582,36 @@ assert.equal(parseWeComMedia({
     }
   }
 }).text.includes('看图'), true);
+const chatRecord = parseWeComUnknownMessage({
+  body: {
+    msgtype: 'chat_record',
+    response_url: 'https://secret.invalid/response',
+    chat_record: {
+      title: 'horacechen 和 jayjhwu 的聊天记录',
+      item_list: [
+        { sender: 'horacechen', content: 'https://bklog.woa.com/#/retrieve/112717' },
+        { sender: 'jayjhwu', text: { content: '预览请求没有响应' } }
+      ]
+    }
+  }
+});
+assert.equal(chatRecord.type, 'chat_record');
+assert.match(chatRecord.text, /horacechen 和 jayjhwu/);
+assert.match(chatRecord.text, /bklog\.woa\.com/);
+assert.match(chatRecord.text, /预览请求没有响应/);
+assert.equal(chatRecord.text.includes('secret.invalid'), false);
+let contextNow = 1_000;
+const contextBuffer = createInboundContextBuffer({ now: () => contextNow, ttlMs: 5_000 });
+const contextSource = { chattype: 'group', conversationId: 'group-1', userId: 'user-a' };
+contextBuffer.put(contextSource, chatRecord);
+assert.equal(contextBuffer.takeFor(contextSource, '新的独立任务'), null);
+const cachedRecord = contextBuffer.takeFor({ ...contextSource, userId: 'user-b' }, '分析下这里的问题');
+assert.equal(cachedRecord.text, chatRecord.text);
+const mergedRecord = mergeInboundContext({ body: { text: { content: '分析下这里的问题' } } }, cachedRecord);
+assert.match(mergedRecord.body.text.content, /前置消息内容[\s\S]*预览请求没有响应/);
+contextBuffer.put(contextSource, chatRecord);
+contextNow += 5_001;
+assert.equal(contextBuffer.takeFor(contextSource, '分析这里'), null);
 assert.equal(inferMediaType('a.png'), 'image');
 assert.match(mediaRequirement({ type: 'image', text: '' }, [{ filename: 'a.png', path: '/tmp/a.png' }]), /图片/);
 
@@ -2520,6 +2639,43 @@ assert.equal(imageHandled.action.type, 'created');
 assert.match(imageHandled.action.task.requirement, /bug\.png/);
 assert.equal(imageHandled.action.task.context?.attachments?.[0]?.filename, 'bug.png');
 assert.equal(imageReplies[0].endsWith(THINKING_TEXT), true);
+
+const quotedImageDownloads = [];
+const quotedImagesHandled = await handleWeComMessage({
+  ...textFrame,
+  body: {
+    ...textFrame.body,
+    msgid: 'quoted-images-1',
+    text: { content: '做：分析引用的两张图，总结问题并定位代码' },
+    quote: {
+      msgtype: 'mixed',
+      mixed: {
+        msg_item: [
+          { msgtype: 'image', image: { url: 'https://img/one', aeskey: 'quote-key-1' } },
+          { msgtype: 'image', image: { url: 'https://img/two', aeskey: 'quote-key-2' } }
+        ]
+      }
+    }
+  }
+}, {
+  manager: createFakeManager(),
+  replyAck: async () => 'stream-quoted-images',
+  config: { root: tmp, repository: 'owner/repo', baseBranch: 'main' },
+  downloadFile: async (url, aeskey) => {
+    quotedImageDownloads.push([url, aeskey]);
+    return { buffer: Buffer.from(url), filename: url.endsWith('one') ? 'one.png' : 'two.png' };
+  }
+});
+assert.deepEqual(quotedImageDownloads, [
+  ['https://img/one', 'quote-key-1'],
+  ['https://img/two', 'quote-key-2']
+]);
+assert.equal(quotedImagesHandled.action.type, 'created');
+assert.deepEqual(
+  quotedImagesHandled.action.task.context.attachments.map((item) => item.filename),
+  ['one.png', 'two.png']
+);
+assert.match(quotedImagesHandled.action.task.requirement, /引用消息包含2张图片/);
 
 const voiceHandled = await handleWeComMedia({
   ...textFrame,

@@ -30,7 +30,7 @@ import {
   weComMediaDir
 } from './media.js';
 import { formatListReply, formatStatusReply, formatTaskFooter, formatTaskNotify } from './notify.js';
-import { parseWeComQuote } from './quote.js';
+import { hasStandaloneAnalysisContext, parseWeComQuote } from './quote.js';
 import { buildTaskPresentation, taskFeedbackRevision } from './presentation.js';
 import { renderStoredProcess } from './progress.js';
 import { splitWeComMarkdown } from './markdown.js';
@@ -78,6 +78,7 @@ export async function handleWeComMessage(frame, {
   agentRouter = null,
   metricStore = null,
   projectOnboarding = null,
+  downloadFile = null,
   random = Math.random,
   intentAckGraceMs = INTENT_ACK_GRACE_MS,
   logger = console
@@ -101,6 +102,50 @@ export async function handleWeComMessage(frame, {
 
   const stream = createReplyStream({ frame, replyAck, replyProgress, logger });
   const parsed = analyzeWeComIntent(frame?.body?.text?.content);
+  const requestText = stripMentions(frame?.body?.text?.content ?? '').trim();
+  if (quote.unavailable && !hasStandaloneAnalysisContext(requestText)) {
+    const reply = [
+      '无法读取被引用的聊天记录正文，因此未创建分析任务。',
+      '',
+      '企微客户端能显示这张合并聊天记录，但 AIBot 回调只下发“该消息类型暂不能展示”，其中的对话、图片和链接均未提供给机器人。为避免分析到无关代码，请发送以下任一种内容：',
+      '- 将相关消息逐条转发给机器人（文字与图片会作为同一问题的证据）',
+      '- 发送完整聊天截图（支持多张）',
+      '- 直接粘贴聊天文字、问题链接和现象说明',
+      '',
+      '收到可读取内容后，会先总结对话中的问题和处理任务，再进入代码分析与执行。'
+    ].join('\n');
+    logger.event?.('message.quote.unavailable', {
+      msgid,
+      conversationId: source.conversationId,
+      userId: source.userId,
+      msgtype: quote.msgtype
+    });
+    await stream.push(reply, { finish: true });
+    return { skipped: false, reason: 'quoted-content-unavailable', reply };
+  }
+  if (quote.assets?.length) {
+    try {
+      const quotedAttachments = await materializeWeComMedia({ assets: quote.assets }, {
+        downloadFile,
+        dir: weComMediaDir(config, {
+          ...frame,
+          body: { ...frame.body, msgid: `${frame?.body?.msgid ?? Date.now()}-quote` }
+        })
+      });
+      attachments = [...attachments, ...quotedAttachments];
+      quote.text = [quote.text, quote.note].filter(Boolean).join('\n');
+      logger.event?.('message.quote.media', {
+        msgid,
+        assets: quote.assets.length,
+        downloaded: quotedAttachments.length
+      });
+    } catch (error) {
+      logger.error?.(`wecom-quote-media-download-failed:${describeWeComError(error)}`);
+      const reply = '被引用消息中的图片或文件下载失败，无法可靠解析引用内容。请将图片直接发送给机器人后重试。';
+      await stream.push(reply, { finish: true });
+      return { skipped: false, reason: 'quoted-media-download-failed', reply, error };
+    }
+  }
   const agentDirect = config?.agent?.provider === 'codex' && config?.workflow?.routing !== 'legacy';
   // Open the WeCom stream before workspace refresh, onboarding checks or any
   // model/Agent routing. This is the transport ACK users are waiting for; the

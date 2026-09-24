@@ -132,3 +132,14 @@ export * from './security/index.js';
 export * from './workflow/index.js';
 export { ManagedProcessExecutor } from './agent-platform/runtime/ManagedProcessExecutor.js';
 export { CliCodingAgentAdapter, createClaudeCodeAdapter } from './agent-platform/runtime/CliCodingAgentAdapter.js';
+export {
+  loadBridgeConfig,
+  createBridgeTaskManager,
+  createBridgeTask,
+  resolveBridgeProject,
+  createBridgeServer,
+  buildBridgePrompt,
+  selectBridgeProvider,
+  startBridge,
+  runBridgeTask
+} from './bridge/index.js';

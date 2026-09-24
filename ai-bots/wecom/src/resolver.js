@@ -42,7 +42,7 @@ export async function resolveWeComAction(command, context, manager) {
   if (command.type === 'error') return command;
 
   if (command.type === 'create') {
-    return createRequirementTask(command.requirement, context, manager, command.intent, command.provider);
+    return createRequirementTask(referencedRequirement(command.requirement, context.quote), context, manager, command.intent, command.provider);
   }
 
   if (command.type === 'need-workspace') {
@@ -434,6 +434,27 @@ async function routeFreeform(command, anchor, tasks = [], source = {}, context =
   // wrong guess is visible and correctable in one message.
   if (anchor.task) return continueAnchor(anchor, text);
   return { type: 'create', requirement: text, intent };
+}
+
+function referencedRequirement(instruction, quote) {
+  const text = String(instruction ?? '').trim();
+  const quoted = String(quote?.text ?? '').trim();
+  if (!quoted) return text;
+  return [
+    text,
+    '',
+    '引用的线上问题上下文：',
+    quoted,
+    '',
+    '上下文处理步骤：',
+    '1. 先阅读完整对话与附件，按参与者和时间顺序提取事实、用户反馈、链接参数、截图现象、期望结果及已尝试操作。',
+    '2. 合并重复或互相补充的信息，区分事实、推测和待确认项，形成一段可独立理解的问题摘要。',
+    '3. 从问题摘要生成本次任务定义：处理对象、当前行为、期望行为、可能影响范围和验收要点。',
+    '4. 再以该任务定义为入口查找直接相关的代码与数据流，并继续执行任务。不要只解析 URL，也不要逐句机械复述聊天。',
+    '',
+    '分析约束：先基于引用内容概括用户可观察到的现象和业务入口，再查找与该现象直接相关的代码与数据流。',
+    '不得用仓库中偶然发现的其他报错、测试配置或环境问题替代引用问题；若引用内容不足以识别现象，只报告缺失信息，不得猜测根因。'
+  ].join('\n');
 }
 
 /**

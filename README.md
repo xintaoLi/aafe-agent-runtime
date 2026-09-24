@@ -1167,6 +1167,74 @@ Planner 默认是确定性的 `RulePlanner`，无需 API Key 即可离线运行�
 
 `policies` 里两种预算是不同的东西：`tokenBudget` 限制单个 Agent 的上下文包大小，`maxTokens` / `maxCost` 是整个 run 的花费上限，在步与步之间检查（调用中途中止并不会退还已花的 token）。`cli` 类型 Agent 的命令和 `tools` 会先过危险操作 denylist——`rm -rf`、`git reset --hard`、`git push`、`sudo` 之类在 spawn 前就被拒绝。
 
+## 本地 Web Bridge
+
+`aafe bridge start` 启动独立的本地 HTTP/SSE 控制面，将 Web 页面接到 AAFE TaskManager，再由已配置的 Cursor SDK 或 Codex CLI 执行。默认只监听 `127.0.0.1`，不会随 `init`、`update` 或 WeCom Bot 自动启动。
+
+```json
+{
+  "bridge": {
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 4317,
+    "provider": "codex",
+    "providers": ["codex", "cursor"],
+    "model": null,
+    "prompt": null,
+    "token": null,
+    "allowedOrigins": ["http://localhost:3000"],
+    "projects": [
+      {
+        "id": "bklog-web",
+        "name": "BKLog Web",
+        "cwd": "/Users/lixintao/github/bk-monitor/bklog/web",
+        "provider": "cursor",
+        "providers": ["cursor", "codex"],
+        "model": null,
+        "repository": null,
+        "baseBranch": "master"
+      }
+    ]
+  }
+}
+```
+
+`provider` 是默认执行器，省略时复用 `agent.provider`；`providers` 是 Web 任务允许选择的执行器白名单，默认只允许默认执行器。`projects` 是本地项目白名单：Web 只提交项目 ID，Bridge 再解析固定的 `cwd`、Provider、模型和分支，Web 不能直接覆盖本地目录。项目级 `providers` 必须是 Bridge 全局白名单的子集。推荐通过 `AAFE_BRIDGE_TOKEN` 注入令牌，也可以在仅由本机读取且不提交的配置中填写 `token`。可以直接从命令启动并立即创建任务：
+
+```bash
+aafe bridge start --provider=codex --prompt="分析当前项目并修复登录问题"
+aafe bridge start --provider=cursor --model=composer-2.5 --prompt="补齐搜索模块测试"
+aafe bridge run --project=bklog-web --provider=cursor --prompt="执行本次 TAPD 任务"
+```
+
+`bridge run` 不启动 HTTP 监听，而是读取项目白名单后直接创建、执行并等待单个任务结束，适合本机 Web 后端、脚本或其他本地进程通过子进程触发 AAFE。
+
+HTTP API：
+
+- `GET /v1/health`
+- `GET /v1/tasks`、`GET /v1/tasks/:id`
+- `POST /v1/tasks`，接收结构化任务参数，组装 prompt 后按 `provider` 启动任务
+- `POST /v1/tasks/:id/continue`，组装补充 prompt 并在原 Provider/Agent 上继续
+- `POST /v1/tasks/:id/cancel`
+- `GET /v1/events`，SSE 任务与执行事件流
+
+配置了 Token 时使用 `Authorization: Bearer <token>`。Web 请求只能从 `providers` 白名单选择 Provider，不能覆盖工作目录或执行命令；非本机监听必须显式添加 `--allow-remote`，并应同时配置 Token 与可信 `allowedOrigins`。
+
+```json
+{
+  "project": "bklog-web",
+  "provider": "cursor",
+  "title": "修复登录态失效",
+  "requirement": "定位刷新后登录态丢失的原因并修复",
+  "context": { "entry": "/login", "symptom": "刷新页面后跳回登录页" },
+  "constraints": ["保留现有 SSO 流程", "不要修改后端接口"],
+  "acceptanceCriteria": ["刷新后保持登录", "相关测试通过"],
+  "parameters": { "priority": "P1" }
+}
+```
+
+Bridge 会先把 `project` 解析为本机配置的项目目录，再把其余字段整理为 Objective、Context、Constraints、Acceptance Criteria、Task Parameters 和 Input Evidence，交给该项目允许的 Cursor/Codex。对于 Git 项目，任务管理器仍会从该项目目录创建隔离 worktree，避免并行任务相互覆盖；`repository: null` 表示使用本地项目而不是 Cursor Cloud。包含 token、secret、password、cookie、apiKey 等名称的参数不会进入 prompt。未配置的项目 ID 返回 404；请求中的 `cwd`、命令或其他路径字段不会改变实际工作目录。
+
 ## 隔离任务与 Cursor Cloud
 
 `aafe task` 是持久化、多任务的 Cursor Cloud 执行入口，与 `aafe run` 的一次性 developer Agent overlay 不同。每个 Task 拥有独立的 `task.json`、`context.json`、`events.jsonl` 和可选 `sdd/`，默认位于 `.aafe/tasks/<taskId>/`。

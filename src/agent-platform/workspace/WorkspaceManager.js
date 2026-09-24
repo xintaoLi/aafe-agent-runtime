@@ -19,7 +19,7 @@
  */
 
 import { execFile } from 'node:child_process';
-import { access, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, readdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -250,6 +250,10 @@ export class WorkspaceManager {
     await this.#git(['worktree', 'prune'], repoRoot).catch(() => {});
     const known = await this.#worktreePaths(repoRoot);
     if (known.has(dir)) {
+      // Configuration may gain a required ignored asset after the worktree was
+      // first created. Reconcile shares on every acquire so resumed/failed
+      // tasks can be repaired without deleting their checkout.
+      await this.#shareInto(dir, repoRoot, task);
       return {
         cwd: dir,
         baseRef: task?.execution?.baseRef ?? null,
@@ -267,7 +271,7 @@ export class WorkspaceManager {
     const branch = await this.#localBranch(repoRoot, task?.taskBranch);
     if (branch) {
       await this.#git(['worktree', 'add', dir, branch], repoRoot);
-      await this.#shareInto(dir, repoRoot);
+      await this.#shareInto(dir, repoRoot, task);
       return { cwd: dir, baseRef: branch, branch };
     }
     const baseRef = await this.#resolveBaseRef(repoRoot, task?.baseBranch);
@@ -276,7 +280,7 @@ export class WorkspaceManager {
     // branch invented at provisioning time would be exactly the name the rules
     // tell it not to keep.
     await this.#git(['worktree', 'add', '--detach', dir, baseRef], repoRoot);
-    await this.#shareInto(dir, repoRoot);
+    await this.#shareInto(dir, repoRoot, task);
     return { cwd: dir, baseRef, branch: null };
   }
 
@@ -299,18 +303,26 @@ export class WorkspaceManager {
    * else is content the worktree checked out for itself, and replacing it with
    * a link to the main tree would put two tasks back in one directory.
    */
-  async #shareInto(dir, repoRoot) {
+  async #shareInto(dir, repoRoot, task) {
     const linked = [];
-    for (const entry of this.share) {
+    const entries = [...this.share, ...await workspaceShareEntries(task, repoRoot)];
+    for (const entry of entries) {
       const spec = typeof entry === 'string' ? { path: entry, shadow: [] } : (entry ?? {});
       const name = spec.path;
       if (!name) continue;
       const from = path.join(repoRoot, name);
-      if (!(await exists(from))) continue;
-      if (!(await this.#isIgnored(name, repoRoot))) continue;
+      if (!(await exists(from))) {
+        if (spec.required) throw new Error(`workspace-share-source-missing:${name}`);
+        continue;
+      }
+      if (!(await this.#isIgnored(name, repoRoot))) {
+        if (spec.required) throw new Error(`workspace-share-source-not-ignored:${name}`);
+        continue;
+      }
       const to = path.join(dir, name);
-      if (await exists(to)) continue;
+      if (await exists(to) && !(spec.shadow ?? []).length) continue;
       try {
+        await mkdir(path.dirname(to), { recursive: true });
         if (await borrow(from, to, spec.shadow ?? [])) linked.push(name);
       } catch (error) {
         this.logger?.warn?.(`workspace-share-failed:${name}:${describe(error)}`);
@@ -472,6 +484,26 @@ function normalizeShare(share) {
   return share.map((entry) => {
     if (typeof entry !== 'string') return entry;
     return known.get(entry) ?? { path: entry, shadow: [] };
+  });
+}
+
+async function workspaceShareEntries(task, repoRoot) {
+  const workspace = task?.workspace ?? {};
+  const cwd = workspace.cwd ? path.resolve(workspace.cwd) : null;
+  if (!cwd || !repoRoot) return [];
+  const [canonicalRoot, canonicalCwd] = await Promise.all([
+    realpath(path.resolve(repoRoot)).catch(() => path.resolve(repoRoot)),
+    realpath(cwd).catch(() => cwd)
+  ]);
+  const workspaceRelative = path.relative(canonicalRoot, canonicalCwd);
+  if (workspaceRelative === '..' || workspaceRelative.startsWith(`..${path.sep}`) || path.isAbsolute(workspaceRelative)) return [];
+  return normalizeShare(workspace.sharedPaths ?? workspace.share).flatMap((entry) => {
+    const spec = typeof entry === 'string' ? { path: entry, shadow: [] } : (entry ?? {});
+    const relative = String(spec.path ?? '').trim();
+    if (!relative || path.isAbsolute(relative)) return [];
+    const normalized = path.normalize(relative);
+    if (normalized === '..' || normalized.startsWith(`..${path.sep}`)) return [];
+    return [{ ...spec, path: path.join(workspaceRelative, normalized), required: true }];
   });
 }
 

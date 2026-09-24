@@ -283,6 +283,20 @@ async function writeConfig(root, _detection, options, plan) {
     recoverOnStart: options.recoverOnStart
   });
 
+  config.bridge = {
+    enabled: false,
+    host: '127.0.0.1',
+    port: 4317,
+    provider: null,
+    providers: [],
+    model: null,
+    prompt: null,
+    token: null,
+    allowedOrigins: [],
+    projects: [],
+    ...(existingConfig.bridge ?? {})
+  };
+
   if (existingConfig.taskCompletion && !config.taskCompletion) {
     config.taskCompletion = existingConfig.taskCompletion;
   }
@@ -456,6 +470,7 @@ function runtimeFiles(_detection, plan) {
     '.ai-agent/skills/refactor-critic.md': criticSkill(),
     '.ai-agent/skills/architecture-impact-test-forecast.md': architectureImpactTestForecastSkill(),
     '.ai-agent/skills/requirement-intake-analysis.md': requirementIntakeAnalysisSkill(),
+    '.ai-agent/skills/incident-context-analysis.md': incidentContextAnalysisSkill(),
     '.ai-agent/skills/minimal-convergent-self-test.md': minimalConvergentSelfTestSkill(),
     '.ai-agent/skills/aafe-test-from-pr.md': aafeTestFromPrSkillContent('.ai-agent'),
     '.ai-agent/skills/tapd-submit-backfill.md': tapdSubmitBackfillSkill(),
@@ -760,6 +775,7 @@ Load only the domain skill that matches the current task. Common domain hints:
 - routes / pages / module boundaries / architecture map -> architecture skill or \`.ai-agent/skills/architecture-on-demand.md\`
 - entry / build tool / AST module map -> \`.ai-agent/skills/project-architecture-locator.md\` then architecture-on-demand
 - dataflow / store / API flow / impact edges -> \`.ai-agent/skills/dataflow-on-demand.md\`
+- quoted chat records / production URLs / “分析这里的问题” -> \`.ai-agent/skills/incident-context-analysis.md\`
 - conventions / coding patterns / lint / tests -> coding-patterns or conventions skill
 - knowledge update / project skill maintenance / self-growing docs -> self-update skill
 
@@ -1580,6 +1596,42 @@ function minimalConvergentSelfTestSkill() {
 
 function requirementIntakeAnalysisSkill() {
   return requirementIntakeAnalysisSkillContent('.ai-agent');
+}
+
+function incidentContextAnalysisSkill() {
+  return `# Skill: Incident Context Analysis
+
+Trigger: the user asks to analyze a production issue using a quoted/forwarded chat record, screenshot, log excerpt, or production URL.
+
+## Evidence anchor
+
+Before searching the repository, identify the user-visible symptom, the affected business entry, and concrete anchors from the supplied evidence such as URL paths, query keys, error text, field names, button labels, or request names.
+
+Search code from those anchors. A file is relevant only when its route, symbol, request, or data flow can be connected back to supplied evidence.
+
+## Conversation synthesis
+
+When the evidence contains multiple chat messages, screenshots, links, or speakers, do not reduce it to the first URL and do not search code immediately.
+
+1. Reconstruct the timeline and attribute statements to speakers when available.
+2. Extract observed behavior, expected behavior, reproduction conditions, screenshots/log evidence, attempted actions, and unresolved questions.
+3. Merge repeated details and explicitly separate facts from participants' hypotheses.
+4. Produce a standalone problem summary.
+5. Convert that summary into an executable task definition containing scope, expected outcome, likely impact area, and acceptance checks.
+6. Only then enter repository analysis and implementation.
+
+If the WeCom callback says the quoted message type cannot be displayed, the merged chat payload was not delivered to the Agent. Stop and request individually forwarded messages, complete screenshots, or pasted text. Never pretend the visible client card was read.
+
+## Hard constraints
+
+- Do not replace missing incident context with an unrelated error that happens to be reproducible in the checkout.
+- Build, test, AAFE, or E2E configuration failures are incident evidence only when the supplied record mentions that path or the business flow demonstrably reaches it.
+- Do not claim a root cause from temporal proximity, an uncommitted change, or the first failing command.
+- If context contains only a card title or URL and no observable symptom, inspect what can be decoded from the URL, then state exactly what is missing. Do not invent the symptom.
+- Findings must preserve the evidence chain: supplied symptom → business entry → code path → failing condition. Label every unverified edge as a hypothesis.
+
+This skill is read-only unless the user also requests implementation.
+`;
 }
 
 function tapdSubmitBackfillSkill() {

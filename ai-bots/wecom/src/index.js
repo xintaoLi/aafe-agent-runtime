@@ -39,6 +39,8 @@ import { createChatResponder } from './chat.js';
 import { createIntentAnalyzer } from './understand.js';
 import { createWorkspaceStore } from './workspace.js';
 import { createProjectOnboarding } from './projectOnboarding.js';
+import { createInboundContextBuffer, mergeInboundContext } from './inboundContext.js';
+import { parseWeComUnknownMessage } from './media.js';
 import { readFile } from 'node:fs/promises';
 import { InvocationMetricStore } from '../../../src/telemetry/index.js';
 
@@ -55,7 +57,9 @@ export { createWeComGateway } from './gateway.js';
 export { createWorkspaceStore, classifyWorkspaceTarget } from './workspace.js';
 export { parseCardEvent, buildCancelledCard } from './cards.js';
 export { createWeComLogger, resolveWeComLogConfig } from './logger.js';
-export { parseWeComMedia, mediaRequirement, inferMediaType } from './media.js';
+export { parseWeComMedia, parseWeComUnknownMessage, mediaRequirement, inferMediaType } from './media.js';
+export { parseWeComQuote, hasStandaloneAnalysisContext } from './quote.js';
+export { createInboundContextBuffer, mergeInboundContext } from './inboundContext.js';
 export { createIntentAnalyzer, classifyIntentByRules, parseIntent } from './understand.js';
 export {
   createModelRouter,
@@ -139,6 +143,7 @@ export async function startWeComBot(options = {}) {
   const inbox = options.inbox ?? createMessageInbox({ file: config.root ? path.join(config.root, '.aafe', 'wecom', 'inbox.json') : null });
   await inbox.ready?.();
   const pending = options.pending ?? createPendingStore();
+  const inboundContext = options.inboundContext ?? createInboundContextBuffer();
   const workspaces = options.workspaces ?? createWorkspaceStore(config, {
     persistCurrent: (id) => persistCurrentWorkspace(config.localConfigPath, id),
     refreshConfig: config.localConfigPath?.endsWith('.json')
@@ -219,11 +224,41 @@ export async function startWeComBot(options = {}) {
       });
   };
 
-  gateway.onText((frame) => guard('message', () => inbox.dispatch(frame, () => handleWeComMessage(frame, {
-    manager, replyAck, replyProgress, progress, pending, workspaces, config, dedup,
-    understanding, chat, models, logger, projectOnboarding,
-    metricStore
-  }))));
+  gateway.onText((frame) => guard('message', () => inbox.dispatch(frame, async () => {
+    const source = sourceFromFrame(frame);
+    const instruction = frame?.body?.text?.content ?? '';
+    const context = inboundContext.takeFor(source, instruction);
+    if (context && !context.readable) {
+      const reply = '企微没有向机器人下发这条合并聊天记录中的对话、图片和链接，无法可靠总结问题。请将相关消息逐条转发，或发送完整聊天截图/文字；收到后会先总结问题与待处理任务，再进入分析执行。';
+      await replyAck(frame, reply, { finish: true });
+      return { skipped: false, reason: 'unknown-context-unreadable', reply };
+    }
+    const effectiveFrame = context ? mergeInboundContext(frame, context) : frame;
+    return handleWeComMessage(effectiveFrame, {
+      manager, replyAck, replyProgress, progress, pending, workspaces, config, dedup,
+      understanding, chat, models, logger, projectOnboarding,
+      metricStore,
+      downloadFile: (url, aeskey) => gateway.downloadFile(url, aeskey)
+    });
+  })));
+  gateway.onUnknownMessage?.((frame) => guard('unknown-message', () => inbox.dispatch(frame, async () => {
+    const parsed = parseWeComUnknownMessage(frame);
+    const source = sourceFromFrame(frame);
+    inboundContext.put(source, parsed);
+    logger.event?.('message.context.cached', {
+      msgid: frame?.body?.msgid ?? null,
+      msgtype: parsed.type,
+      readable: parsed.readable,
+      textBytes: Buffer.byteLength(parsed.text ?? ''),
+      conversationId: source.conversationId,
+      userId: source.userId
+    });
+    const reply = parsed.readable
+      ? '已读取聊天上下文。请继续说明目标；后续会先总结对话中的问题与处理任务，再进入分析执行。'
+      : '已收到合并聊天记录，但企微未向机器人提供其中的对话、图片和链接。请逐条转发相关消息，或发送完整聊天截图/文字。';
+    await replyAck(frame, reply, { finish: true });
+    return { skipped: false, command: { type: 'context' }, parsed, reply };
+  })));
   // Card taps are the only one-click control surface WeCom gives a bot. The
   // SDK emits them as `template_card_event`; with no listener they arrive and
   // are dropped, so every button on a task card is silently dead.

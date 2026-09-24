@@ -23,6 +23,8 @@ import path from 'node:path';
 import { stripMentions } from './commands.js';
 
 const MEDIA_TYPES = new Set(['image', 'file', 'voice', 'video', 'mixed']);
+const CONTEXT_FIELD = /^(?:content|text|title|summary|digest|description|desc|url|link|name)$/i;
+const INTERNAL_FIELD = /^(?:response_url|aeskey|secret|token|authorization)$/i;
 const DEFAULT_NAME = {
   image: 'image.png',
   file: 'file.bin',
@@ -67,6 +69,51 @@ export function parseWeComMedia(frame = {}) {
     return { type: 'mixed', text: texts.filter(Boolean).join('\n'), assets };
   }
   return { type: 'unknown', text: '', assets: [] };
+}
+
+/**
+ * New WeCom clients can forward a merged chat record even though the public
+ * AIBot SDK only types text/image/mixed/voice/file/video. The SDK still emits
+ * the raw frame through its generic `message` event. Preserve only human
+ * readable card fields; protocol metadata and credentials must never enter an
+ * Agent prompt.
+ */
+export function parseWeComUnknownMessage(frame = {}) {
+  const body = frame.body ?? {};
+  const type = String(body.msgtype ?? 'unknown');
+  const values = [];
+  const seen = new Set();
+  collectContext(body[type] ?? body, values, seen, 0);
+  const text = uniqueLines(values.join('\n'));
+  return { type, text, readable: Boolean(text) };
+}
+
+function collectContext(value, output, seen, depth, field = '') {
+  if (depth > 8 || value == null || INTERNAL_FIELD.test(field)) return;
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (text && (CONTEXT_FIELD.test(field) || /^https?:\/\//i.test(text))) output.push(text);
+    return;
+  }
+  if (typeof value !== 'object' || seen.has(value)) return;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (const item of value.slice(0, 100)) collectContext(item, output, seen, depth + 1, field);
+    return;
+  }
+  for (const [key, item] of Object.entries(value)) {
+    if (['headers', 'from', 'event'].includes(key)) continue;
+    collectContext(item, output, seen, depth + 1, key);
+  }
+}
+
+function uniqueLines(value) {
+  const found = new Set();
+  return String(value ?? '').split(/\r?\n/).map((line) => line.trim()).filter((line) => {
+    if (!line || found.has(line)) return false;
+    found.add(line);
+    return true;
+  }).join('\n');
 }
 
 export function mediaRequirement(parsed, files = []) {

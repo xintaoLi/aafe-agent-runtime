@@ -30,7 +30,7 @@ import {
   assertCloudProjectReadiness,
   inspectCloudProjectReadiness
 } from '../src/agent-platform/runtime/CloudProjectReadiness.js';
-import { TaskManager, buildTaskPrompt } from '../src/agent-platform/tasks/TaskManager.js';
+import { TaskManager, buildE2ePromptSection, buildTaskPrompt, resolveConfiguredTaskWorkspace, resolveTaskRuntimeCwd } from '../src/agent-platform/tasks/TaskManager.js';
 import {
   buildRepoAuthPromptSection,
   resolveWorkspaceRepoAuth,
@@ -46,6 +46,34 @@ const fixture = await mkdtemp(path.join(os.tmpdir(), 'aafe-task-manager-'));
 const exists = (target) => lstat(target).then(() => true, () => false);
 
 try {
+  assert.equal(resolveTaskRuntimeCwd({
+    workspace: { cwd: '/repo/packages/web' }
+  }, {
+    cwd: '/worktrees/task-1', repoRoot: '/repo'
+  }), '/worktrees/task-1/packages/web');
+  assert.equal(resolveTaskRuntimeCwd({
+    workspace: { cwd: '/other/project' }
+  }, {
+    cwd: '/worktrees/task-1', repoRoot: '/repo'
+  }), '/worktrees/task-1');
+  const weeklyMockInstructions = buildE2ePromptSection({
+    workspace: { cwd: '/repo/packages/web', repository: null },
+    context: { bridge: { request: { parameters: { executionProfile: 'weekly-e2e' } } } }
+  }, { mode: 'local' }, '/aafe', { cwd: '/worktrees/task-1' });
+  assert.match(weeklyMockInstructions, /impact-e2e-cases\/SKILL\.md/);
+  assert.match(weeklyMockInstructions, /do not call Get Token MCP/);
+  assert.equal(buildE2ePromptSection({
+    workspace: { cwd: '/repo/packages/web', repository: null },
+    context: { bridge: { request: { parameters: { executionProfile: 'weekly-unit' } } } }
+  }, { mode: 'local' }, '/aafe', { cwd: '/worktrees/task-1' }), '');
+  assert.match(buildE2ePromptSection({
+    source: { type: 'bridge' }, requirement: '执行 TAPD 周任务。\n测试类型：e2e\n',
+    workspace: { cwd: '/repo/packages/web', repository: null }
+  }, { mode: 'local' }, '/aafe', { cwd: '/worktrees/task-1' }), /Weekly Mock E2E/);
+  assert.deepEqual(resolveConfiguredTaskWorkspace({
+    id: 'old-task', workspace: { id: 'web', cwd: '/repo/web' }
+  }, [{ id: 'web', cwd: '/repo/web', sharedPaths: ['.docs'] }]).workspace.sharedPaths, ['.docs']);
+
   // --- durable state and strict context isolation ---------------------------
   const store = new TaskStore({ root: fixture });
   await store.create({ id: 'task-a', goal: 'A' }, { secret: 'context-a' });
@@ -137,7 +165,7 @@ try {
     }
   };
   const localRuntime = new CursorTaskRuntime({
-    env: { CURSOR_API_KEY: 'cursor_test' },
+    env: {},
     importSdk: async () => localSdk
   });
   await localRuntime.run({
@@ -147,9 +175,16 @@ try {
     cursor: { agentId: null }
   }, 'local work', { cwd: '/tmp/aafe-local-agent' });
   assert.equal(localState.creates, 1);
+  assert.equal('apiKey' in localState.lastCreate, false);
   assert.equal(localState.lastCreate.local.cwd, '/tmp/aafe-local-agent');
+  assert.deepEqual(localState.lastCreate.local.settingSources, ['project']);
   assert.equal(localState.lastCreate.cloud, undefined);
   await localRuntime.closeAll();
+
+  await assert.rejects(
+    new CursorTaskRuntime({ env: {}, importSdk: async () => sdk }).run(cursorTaskA, 'cloud work'),
+    /cursor-sdk-api-key-missing:CURSOR_API_KEY/
+  );
 
   const injectedShell = { CURSOR_API_KEY: 'cursor_test' };
   const injectRuntime = new CursorTaskRuntime({
@@ -623,9 +658,13 @@ try {
   await mkdir(repo, { recursive: true });
   await execFileAsync('git', ['init', '-q', '-b', 'main', '.'], { cwd: repo });
   await writeFile(path.join(repo, 'a.txt'), 'hello\n', 'utf8');
-  await writeFile(path.join(repo, '.gitignore'), 'node_modules/\n', 'utf8');
+  await writeFile(path.join(repo, '.gitignore'), 'node_modules/\npackages/web/.docs/\n', 'utf8');
   await mkdir(path.join(repo, 'node_modules', 'left-pad'), { recursive: true });
   await writeFile(path.join(repo, 'node_modules', 'left-pad', 'package.json'), '{"v":1}\n', 'utf8');
+  await mkdir(path.join(repo, 'packages/web/.docs/architecture-chema/mock'), { recursive: true });
+  await mkdir(path.join(repo, 'packages/web/.docs/architecture-chema/tests/source-run'), { recursive: true });
+  await writeFile(path.join(repo, 'packages/web/.docs/architecture-chema/mock/fixture.json'), '{"ok":true}\n', 'utf8');
+  await writeFile(path.join(repo, 'packages/web/.docs/architecture-chema/tests/source-run/report.json'), '{}\n', 'utf8');
   await execFileAsync('git', ['add', '-A'], { cwd: repo });
   await execFileAsync('git', [
     '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-qm', 'init'
@@ -683,6 +722,25 @@ try {
     false,
     'nothing has to be excluded when the borrowed path is a real directory'
   );
+  const nestedWorkspace = path.join(repo, 'packages/web');
+  const assets = await workspaces.acquire({
+    id: 'task-wt-assets', baseBranch: 'main', workspace: {
+      cwd: nestedWorkspace, mode: 'local',
+      sharedPaths: [{ path: '.docs/architecture-chema', shadow: ['tests'] }]
+    }
+  });
+  const borrowedAssets = path.join(assets.cwd, 'packages/web/.docs/architecture-chema');
+  assert.equal((await readFile(path.join(borrowedAssets, 'mock/fixture.json'), 'utf8')).trim(), '{"ok":true}');
+  assert.equal((await lstat(path.join(borrowedAssets, 'mock'))).isSymbolicLink(), true);
+  assert.equal((await lstat(path.join(borrowedAssets, 'tests'))).isSymbolicLink(), false);
+  assert.equal(await exists(path.join(borrowedAssets, 'tests/source-run/report.json')), false,
+    'task report output must not leak in from the source checkout');
+  await mkdir(path.join(borrowedAssets, 'tests/task-run'), { recursive: true });
+  await writeFile(path.join(borrowedAssets, 'tests/task-run/report.json'), '{}\n', 'utf8');
+  assert.equal(await exists(path.join(repo, 'packages/web/.docs/architecture-chema/tests/task-run/report.json')), false,
+    'task report writes must stay isolated');
+  workspaces.release('task-wt-assets');
+  await workspaces.remove('task-wt-assets', { repoRoot: repo, force: true });
   // Naming the same path in config means what the default means, or a project
   // would lose cache isolation for having spelled `node_modules` out.
   assert.deepEqual(new WorkspaceManager({ share: ['node_modules'] }).share, [...DEFAULT_SHARED_PATHS]);

@@ -32,6 +32,7 @@ import { resolveCodexWorkflow, verifyCodexWorkflow } from '../runtime/CodexWorkf
 import { estimateTokens } from '../../ide-bridge/context/tokens.js';
 import { InvocationMetricStore, recordInvocationSafely } from '../../telemetry/index.js';
 import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import { botInteractionPolicy } from '../../cli/workflowMode.js';
 import { AUTONOMOUS_EXECUTION_POLICY_PROMPT, createBlocker } from '../../policy/AutonomyPolicy.js';
 import {
@@ -171,7 +172,7 @@ export class TaskManager {
 
     if (task.provider !== 'codex' && this.validateProjectRuntime && options.validateProjectRuntime !== false) {
       try {
-        const readiness = await assertCloudProjectReadiness(this.root);
+        const readiness = await assertCloudProjectReadiness(resolveTaskReadinessRoot(task, this.root));
         await this.store.appendEvent(taskId, 'task.runtime.ready', readiness);
       } catch (error) {
         await this.#markBlocked(task, error);
@@ -240,7 +241,7 @@ export class TaskManager {
       }
       if (task.provider !== 'codex' && this.validateProjectRuntime && options.validateProjectRuntime !== false) {
         try {
-          await assertCloudProjectReadiness(this.root);
+          await assertCloudProjectReadiness(resolveTaskReadinessRoot(task, this.root));
         } catch (error) {
           await this.#markBlocked(task, error);
           continue;
@@ -421,7 +422,7 @@ export class TaskManager {
     // agent.
     let lease;
     try {
-      lease = await this.workspaces.acquire(task);
+      lease = await this.workspaces.acquire(resolveConfiguredTaskWorkspace(task, this.projectWorkspaces));
       const context = await this.store.getContext(taskId);
       const snapshot = await this.store.getSnapshot(taskId);
       if (task.provider === 'codex' && this.runtimeOptions.codex?.delivery?.enabled === false
@@ -566,7 +567,7 @@ export class TaskManager {
   }
 
   async #recoverRunning(task, options) {
-    const lease = await this.workspaces.acquire(task);
+    const lease = await this.workspaces.acquire(resolveConfiguredTaskWorkspace(task, this.projectWorkspaces));
     try {
       const result = await this.#runtimeFor(task).recover(task, {
         ...await this.#runtimeRunOptions(task, lease, options)
@@ -822,6 +823,11 @@ export class TaskManager {
   }
 }
 
+export function resolveTaskReadinessRoot(task, fallbackRoot) {
+  const workspaceRoot = String(task?.workspace?.cwd ?? '').trim();
+  return workspaceRoot || fallbackRoot;
+}
+
 function isolatedContext(context, input) {
   const base = structuredClone(context ?? {});
   return {
@@ -995,6 +1001,14 @@ function requestedTapdBranch(taskBranch) {
 
 export function buildE2ePromptSection(task, options, managerRoot, lease, projectWorkspaces = []) {
   if (options.mode === 'cloud' || task.workspace?.repository || !lease?.cwd) return '';
+  const executionProfile = weeklyExecutionProfile(task);
+  if (executionProfile === 'weekly-unit') return '';
+  if (executionProfile === 'weekly-e2e' || executionProfile === 'weekly-smoke') {
+    const skill = executionProfile === 'weekly-smoke'
+      ? '.ai-agent/project-skills/weekly-release/SKILL.md'
+      : '.ai-agent/project-skills/impact-e2e-cases/SKILL.md';
+    return `\nAAFE Weekly Mock E2E: execution profile is ${executionProfile}. Read ${skill} from the task workspace and use .docs/architecture-chema mock assets. Execute the project mock runner locally and report its actual exit code and generated JSON path. This profile is intentionally unauthenticated: do not call Get Token MCP, do not run login verification or headed SSO, and do not replace execution with a plan-only report.\n`;
+  }
   const args = ['--config-root=' + (task.workspace?.cwd ?? lease.cwd), '--mcp-config-root=' + managerRoot];
   // Match the task's original project, never the currently selected chat project.
   // Re-resolve on every run so resumed tasks see updated/removed overrides.
@@ -1015,6 +1029,16 @@ export function buildE2ePromptSection(task, options, managerRoot, lease, project
     'If noninteractive login needs input, ask the owner to run this local authentication command with the same test URL: ' +
     JSON.stringify([...cli, 'e2e', 'auth', ...args]) +
     '. This caches manual login state locally in the source project. Request native permission if writing that cache or launching a browser needs approval; do not bypass sandbox. Resume testing after login. Never print or copy tokens into prompts, argv or reports.\n';
+}
+
+function weeklyExecutionProfile(task) {
+  const configured = task?.context?.bridge?.request?.parameters?.executionProfile;
+  if (configured) return configured;
+  if (task?.source?.type !== 'bridge') return null;
+  const prompt = String(task.requirement ?? task.goal ?? '');
+  if (!prompt.includes('执行 TAPD 周任务')) return null;
+  const match = prompt.match(/测试类型：\s*(e2e|smoke|unit)\b/i);
+  return match ? `weekly-${match[1].toLowerCase()}` : null;
 }
 
 async function runtimeRunOptions(manager, task, lease, options = {}) {
@@ -1041,7 +1065,7 @@ function runtimeOptionsFromWorkspace(task, lease = null) {
   // The leased directory outranks the configured one: once a task has been
   // given a worktree, every later run, recovery and cancellation has to address
   // that same checkout or it will act on somebody else's files.
-  const cwd = lease?.cwd ?? task?.execution?.cwd ?? workspace.cwd;
+  const cwd = resolveTaskRuntimeCwd(task, lease);
   if (workspace.repository) {
     return {
       ...model,
@@ -1059,6 +1083,38 @@ function runtimeOptionsFromWorkspace(task, lease = null) {
     };
   }
   return model;
+}
+
+/**
+ * Worktree leases point at the repository root. Bridge projects may point at
+ * a package inside a monorepo, so preserve that source-relative package path
+ * inside the isolated checkout used by the Agent.
+ */
+export function resolveTaskRuntimeCwd(task, lease = null) {
+  const workspaceCwd = task?.workspace?.cwd;
+  const leaseCwd = lease?.cwd ?? task?.execution?.cwd;
+  const repoRoot = lease?.repoRoot ?? task?.execution?.repoRoot;
+  if (!leaseCwd) return workspaceCwd;
+  if (!workspaceCwd || !repoRoot) return leaseCwd;
+  const relative = path.relative(path.resolve(repoRoot), path.resolve(workspaceCwd));
+  if (!relative) return leaseCwd;
+  if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return leaseCwd;
+  return path.join(leaseCwd, relative);
+}
+
+export function resolveConfiguredTaskWorkspace(task, projectWorkspaces = []) {
+  const workspace = task?.workspace;
+  if (!workspace) return task;
+  const configured = projectWorkspaces.find((item) => item.id === workspace.id && item.cwd === workspace.cwd);
+  if (!configured) return task;
+  return {
+    ...task,
+    workspace: {
+      ...configured,
+      ...workspace,
+      sharedPaths: configured.sharedPaths ?? workspace.sharedPaths ?? []
+    }
+  };
 }
 
 function isSDDReadyForExecution(sdd) {

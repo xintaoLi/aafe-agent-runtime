@@ -203,7 +203,9 @@ export class CursorTaskRuntime {
     if (existing) return existing;
 
     const sdk = await this.#sdk();
-    const apiKey = this.#apiKey(options);
+    // Local Agents use the Cursor SDK's persisted browser-login credentials.
+    // Cloud Agents keep the existing explicit API-key requirement.
+    const apiKey = this.#apiKey(options, { required: runtimeKind(task, options) !== 'local' });
     const previousAgentId = task.cursor?.agentId ?? null;
     let agent = null;
     let recreated = false;
@@ -307,9 +309,9 @@ export class CursorTaskRuntime {
   #resumeOptions(task, options, apiKey) {
     const scope = this.#localScope(task, options);
     return {
-      apiKey,
+      ...(apiKey ? { apiKey } : {}),
       model: { id: options.model ?? DEFAULT_MODEL },
-      ...(scope ? { local: scope } : {}),
+      ...(scope ? { local: { ...scope, settingSources: localSettingSources(options.settingSources) } } : {}),
       ...(options.mcpServers && Object.keys(options.mcpServers).length
         ? { mcpServers: options.mcpServers }
         : {})
@@ -339,7 +341,7 @@ export class CursorTaskRuntime {
     );
     const baseKey = options.agentIdempotencyKey ?? `aafe-agent-${task.id}`;
     const create = {
-      apiKey,
+      ...(apiKey ? { apiKey } : {}),
       model: { id: options.model ?? DEFAULT_MODEL },
       name: options.name ?? `AAFE ${task.id}`,
       ...(options.mcpServers && Object.keys(options.mcpServers).length
@@ -350,7 +352,10 @@ export class CursorTaskRuntime {
 
     if (repositories.length === 0) {
       create.local = {
-        cwd: options.cwd ?? task.workspace?.cwd ?? options.root ?? process.cwd()
+        cwd: options.cwd ?? task.workspace?.cwd ?? options.root ?? process.cwd(),
+        // Bridge execution belongs to the target project. Load its Rules,
+        // Skills and other project settings instead of AAFE's own context.
+        settingSources: localSettingSources(options.settingSources)
       };
       return create;
     }
@@ -404,11 +409,11 @@ export class CursorTaskRuntime {
     return sdk;
   }
 
-  #apiKey(options) {
+  #apiKey(options, { required = true } = {}) {
     const envName = options.apiKeyEnv ?? DEFAULT_API_KEY_ENV;
     const key = options.apiKey ?? this.env[envName];
-    if (!key) throw new Error(`cursor-sdk-api-key-missing:${envName}`);
-    return key;
+    if (!key && required) throw new Error(`cursor-sdk-api-key-missing:${envName}`);
+    return key || null;
   }
 
   #emit(taskId, type, payload, options) {
@@ -427,6 +432,12 @@ function runtimeKind(task, options = {}) {
     task.baseBranch
   );
   return repositories.length === 0 ? 'local' : 'cloud';
+}
+
+function localSettingSources(value) {
+  const values = Array.isArray(value) ? value : value ? [value] : ['project'];
+  const normalized = values.map((item) => String(item).trim()).filter(Boolean);
+  return normalized.length ? [...new Set(normalized)] : ['project'];
 }
 
 function normalizeRepositories(value, defaultRef) {
@@ -529,11 +540,13 @@ function snapshotRun(run) {
 }
 
 function normalizeResult(agentId, run, result, text) {
+  const errorText = result?.error?.message ?? run?.error?.message ?? '';
   return {
     agentId,
     runId: result?.id ?? run?.id ?? null,
     status: result?.status ?? run?.status ?? 'error',
-    text: (typeof result?.result === 'string' ? result.result : '') || (typeof run?.result === 'string' ? run.result : '') || text.join(''),
+    text: (typeof result?.result === 'string' ? result.result : '')
+      || (typeof run?.result === 'string' ? run.result : '') || text.join('') || errorText,
     model: result?.model ?? run?.model ?? null,
     durationMs: result?.durationMs ?? run?.durationMs ?? null,
     usage: normalizeUsage(result?.usage ?? result?.metrics ?? run?.usage),

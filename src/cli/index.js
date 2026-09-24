@@ -199,6 +199,12 @@ export async function runCli(argv) {
     return;
   }
 
+  if (command === 'bridge') {
+    const { runBridgeCommand } = await import('./bridge.js');
+    await runBridgeCommand(process.cwd(), argv.slice(3));
+    return;
+  }
+
   if (command === 'wecom') {
     const { runWeComCommand } = await import('./wecom.js');
     await runWeComCommand(process.cwd(), argv.slice(3));
@@ -426,6 +432,7 @@ Agent platform (context / impact / plan / run):
   aafe task create --requirement="..." --repository=<url> [--base-branch=main] [--no-run]
   aafe task list | status <taskId> | continue <taskId> "<message>" | cancel <taskId> | recover
   aafe bot start --wecom [--root=<path>] [--config=<file>] [--no-recover]  Start an optional Bot (source checkout only)
+  aafe bridge start [--provider=cursor|codex] [--port=4317] [--prompt="..."]  Start the local Web-to-Agent bridge
   aafe wecom [...]             Compatibility alias for bot start --wecom
   aafe sdd create [--task-id=<id>|--requirement="..."] [--change=<id>] [--slug=<slug>]
   aafe sdd status|propose|spec|design|tasks|validate|approve|apply-context|trace|revisions|verify|sync|archive <taskId>
