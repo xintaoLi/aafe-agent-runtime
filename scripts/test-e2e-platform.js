@@ -215,7 +215,7 @@ assert.equal(parsed.entry.path, '/users');
 assert.equal(isRealRoute('/users'), true);
 assert.equal(isRealRoute('src/views/UserList.vue'), false);
 assert.equal(isRealRoute('/package.json'), false);
-assert.equal(isRealRoute('.ai-agent/memory'), false);
+assert.equal(isRealRoute('.aafe/runtime/memory'), false);
 assert.ok(parsed.steps.some((step) => step.action === 'navigate'));
 
 const spec = compileCaseToSpec(parsed);
@@ -463,7 +463,7 @@ assert.match(e2eStatus.stdout, /"enabled": true/);
 assert.match(AAFE_TEST_FROM_PR_DESCRIPTION, /分析此PR/);
 assert.match(AAFE_TEST_FROM_PR_DESCRIPTION, /aafe test --pr/);
 assert.match(AAFE_TEST_FROM_PR_DESCRIPTION, /禁止安装或调用 uitest/);
-const fromPrSkill = aafeTestFromPrSkillContent('.ai-agent');
+const fromPrSkill = aafeTestFromPrSkillContent('.aafe/runtime');
 assert.match(fromPrSkill, /等待用户输入本次测试地址/);
 assert.match(fromPrSkill, /url-role/);
 assert.match(fromPrSkill, /needInput: "urlRole"/);

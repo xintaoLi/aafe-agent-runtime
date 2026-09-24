@@ -18,12 +18,12 @@
  * IN THE SOFTWARE.
  */
 
-function normalizePrefix(agentPrefix = '.ai-agent') {
-  return String(agentPrefix ?? '.ai-agent').replace(/\/+$/, '') || '.ai-agent';
+function normalizePrefix(agentPrefix = '.aafe/runtime') {
+  return String(agentPrefix ?? '.aafe/runtime').replace(/\/+$/, '') || '.aafe/runtime';
 }
 
 /** First-read task spine. Each node is a decision point, not a fixed stage. */
-export function taskSpineMarkdown(agentPrefix = '.ai-agent') {
+export function taskSpineMarkdown(agentPrefix = '.aafe/runtime') {
   const p = normalizePrefix(agentPrefix);
   return `## Task Spine（动态决策链）
 
@@ -46,7 +46,7 @@ export function taskSpineMarkdown(agentPrefix = '.ai-agent') {
 Hard：Task Spine 是动态路由，不是固定阶段。每个节点都要先判定适用性；\`ask\` 模式按用户回复推进或跳过；\`autonomous\` 模式按上下文自主判定 \`proceed / skip / ask\`，缺少用户独有事实时必须 Hard Ask。`;
 }
 
-export function taskSpineHookLines(agentPrefix = '.ai-agent') {
+export function taskSpineHookLines(agentPrefix = '.aafe/runtime') {
   const p = normalizePrefix(agentPrefix);
   return [
     `1. Read ${p}/skill-index.md and follow dynamic Task Spine.`,
@@ -57,12 +57,12 @@ export function taskSpineHookLines(agentPrefix = '.ai-agent') {
   ];
 }
 
-export function taskSpineHookContext(agentPrefix = '.ai-agent', moduleName = '') {
+export function taskSpineHookContext(agentPrefix = '.aafe/runtime', moduleName = '') {
   const extra = moduleName ? ` module=\\"${moduleName}\\"` : '';
   return `<AAFE_SKILL_ROUTER${extra}>\\n${taskSpineHookLines(agentPrefix).join('\\n')}\\n</AAFE_SKILL_ROUTER>`;
 }
 
-export function taskSpinePointerLine(agentPrefix = '.ai-agent') {
+export function taskSpinePointerLine(agentPrefix = '.aafe/runtime') {
   const p = normalizePrefix(agentPrefix);
   return `Follow \`${p}/skill-index.md\` **Task Spine** as a dynamic decision chain: [1] 需求/分支判定（TAPD ID 不匹配且用户未确认当前分支可用时必须继续切换/创建分支；TAPD 含 Figma 时先取结构化设计/截图）→ [2] 执行判定 → [3] 影响/自测判定（TAPD+Figma 用 diff+设计稿收敛）→ [4] 提交/PR/MR/回填判定。`;
 }

@@ -45,7 +45,7 @@ const AGENT_LOG_FILE = 'knowledge/agent/jsonl/updates.jsonl';
  * repositories.
  */
 export class KnowledgeStore {
-  constructor({ root = process.cwd(), output = '.aafe' } = {}) {
+  constructor({ root = process.cwd(), output = '.aafe/analyze' } = {}) {
     this.root = root;
     this.output = output;
     this.base = path.isAbsolute(output) ? output : path.join(root, output);

@@ -229,7 +229,7 @@ export class TestAgent {
         result: {
           runner: 'playwright',
           command: 'aafe test --run',
-          enableWith: '.aafe.agents.json → policies.allowTestExecution = true (or aafe test --run)'
+          enableWith: '.aafe/agents.json → policies.allowTestExecution = true (or aafe test --run)'
         }
       });
     }

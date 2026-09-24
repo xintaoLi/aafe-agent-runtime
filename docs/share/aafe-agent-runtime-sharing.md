@@ -77,7 +77,7 @@ npx aafe doctor
 生成结构：
 
 ```txt
-.ai-agent/
+.aafe/runtime/
 ├── runtime/      # engine / router / gates / protocol / memory
 ├── skills/       # 架构、DDD、模式、批判、经验沉淀等执行技能
 ├── pipelines/    # feature / domain-feature / pattern-feature / graph-feature 等流程
@@ -464,7 +464,7 @@ AAFE 作为会发布到 GitHub 和 npm 的包，提供两条互不替代的使�
 | 场景 | 使用方式 | 写入目标 |
 | --- | --- | --- |
 | Agent / AI 工具只想获得 AAFE 协作能力 | 从 GitHub 下载 Agent SKILLS | 目标 Agent 的 Skills 目录 |
-| 业务项目要接入 AAFE Runtime | 安装 npm 包并执行 CLI | 当前项目 `.ai-agent/`、`.aafe.config.json`、编辑器配置 |
+| 业务项目要接入 AAFE Runtime | 安装 npm 包并执行 CLI | 当前项目 `.aafe/runtime/`、`.aafe/config.json`、编辑器配置 |
 
 - `aafe skills` 只负责 Agent SKILLS 下载；
 - `aafe init/update/analyze/doctor` 只负责业务项目 Runtime。

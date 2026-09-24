@@ -170,7 +170,7 @@ Commands:
 
 Boundary:
   This command is only for GitHub Agent SKILLS download.
-  For project .ai-agent runtime initialization or update, use aafe init/update/analyze/doctor.
+  For project .aafe/runtime runtime initialization or update, use aafe init/update/analyze/doctor.
 
 Options:
   --github                     Use the GitHub raw manifest, enabled by default

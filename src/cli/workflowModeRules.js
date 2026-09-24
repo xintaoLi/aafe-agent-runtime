@@ -18,12 +18,12 @@
  * IN THE SOFTWARE.
  */
 
-function normalizeAgentPrefix(agentPrefix = '.ai-agent') {
-  return agentPrefix.startsWith('.') || agentPrefix.includes('/') ? agentPrefix : '.ai-agent';
+function normalizeAgentPrefix(agentPrefix = '.aafe/runtime') {
+  return agentPrefix.startsWith('.') || agentPrefix.includes('/') ? agentPrefix : '.aafe/runtime';
 }
 
 export function workflowModePointerRuleMdc(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   const moduleName = ctx.moduleName ?? 'module';
   const moduleGlob = ctx.moduleGlob;
   const header = moduleGlob
@@ -36,7 +36,7 @@ export function workflowModePointerRuleMdc(ctx = {}) {
 
 Source of truth:
 
-1. Config: \`.aafe.config.json\` → \`mode.workflow\`（缺省 \`ask\`）
+1. Config: \`.aafe/config.json\` → \`mode.workflow\`（缺省 \`ask\`）
 2. Rule: \`${agentPrefix}/rules/workflow-mode.mdc\`
 3. Skill: \`${agentPrefix}/skills/workflow-mode.md\`
 
@@ -47,7 +47,7 @@ Source of truth:
 }
 
 export function workflowModeProjectRuleMdc(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   return `---
 description: 全局工作流模式：询问模式保持门禁确认；自主判断模式由 LLM 判定是否进入下一步。
 alwaysApply: true
@@ -57,12 +57,12 @@ ${workflowModeProjectRuleBody(agentPrefix)}
 `;
 }
 
-function workflowModeProjectRuleBody(agentPrefix = '.ai-agent') {
+function workflowModeProjectRuleBody(agentPrefix = '.aafe/runtime') {
   return `# Workflow Mode（Ask vs Autonomous）
 
 ## 读取配置（每个任务开始、第一次门禁前）
 
-读 \`.aafe.config.json\` → \`mode.workflow\`：
+读 \`.aafe/config.json\` → \`mode.workflow\`：
 
 | 值 | 名称 | 行为 |
 | --- | --- | --- |
@@ -96,11 +96,11 @@ function workflowModeProjectRuleBody(agentPrefix = '.ai-agent') {
 `;
 }
 
-export function workflowModeGatePreamble(agentPrefix = '.ai-agent') {
+export function workflowModeGatePreamble(agentPrefix = '.aafe/runtime') {
   const prefix = normalizeAgentPrefix(agentPrefix);
   return `## 全局工作流模式
 
-先读 \`.aafe.config.json\` → \`mode.workflow\`（缺省 \`ask\`）。详见 \`${prefix}/skills/workflow-mode.md\`。
+先读 \`.aafe/config.json\` → \`mode.workflow\`（缺省 \`ask\`）。详见 \`${prefix}/skills/workflow-mode.md\`。
 
 | 值 | 行为 |
 | --- | --- |
@@ -110,22 +110,22 @@ export function workflowModeGatePreamble(agentPrefix = '.ai-agent') {
 \`aafe init\` / \`aafe update --workflow-mode=ask|autonomous\` 可写入。`;
 }
 
-export function workflowModeSkillNote(agentPrefix = '.ai-agent') {
+export function workflowModeSkillNote(agentPrefix = '.aafe/runtime') {
   const prefix = normalizeAgentPrefix(agentPrefix);
   return `## Workflow mode
 
-Read \`.aafe.config.json\` → \`mode.workflow\` (default \`ask\`). See \`${prefix}/skills/workflow-mode.md\`.
+Read \`.aafe/config.json\` → \`mode.workflow\` (default \`ask\`). See \`${prefix}/skills/workflow-mode.md\`.
 
 - \`ask\`: follow the ask / confirm steps in this skill.
 - \`autonomous\`: decide this skill's gates per that skill; do **not** ask unless Hard Ask. Record the decision.`;
 }
 
 export function workflowModeRuleSection(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   return [
     '## AAFE 全局工作流模式',
     '',
-    '每个任务第一次门禁前，读 `.aafe.config.json` → `mode.workflow`（缺省 `ask`）：',
+    '每个任务第一次门禁前，读 `.aafe/config.json` → `mode.workflow`（缺省 `ask`）：',
     '- `ask`：询问模式，各环节向用户确认后再继续。',
     '- `autonomous`：自主判断模式，LLM 按判定表决定是否 Commit / PR / 回填 / Plan / 影响分析；仅 Hard Ask（缺失用户独有事实）才停下来问。',
     `详见 \`${agentPrefix}/skills/workflow-mode.md\`。可用 \`aafe update --workflow-mode=ask|autonomous\` 切换。`,
@@ -133,7 +133,7 @@ export function workflowModeRuleSection(ctx = {}) {
   ].join('\n');
 }
 
-export function workflowModeSkillContent(agentPrefix = '.ai-agent') {
+export function workflowModeSkillContent(agentPrefix = '.aafe/runtime') {
   const prefix = normalizeAgentPrefix(agentPrefix);
   return `# Skill: Workflow Mode（Ask vs Autonomous）
 
@@ -142,7 +142,7 @@ Trigger: **每个任务第一次交互门禁之前**（需求澄清、Plan 切�
 Companions:
 
 - Rule: \`${prefix}/rules/workflow-mode.mdc\`
-- Config: \`.aafe.config.json\` → \`mode.workflow\`
+- Config: \`.aafe/config.json\` → \`mode.workflow\`
 - Downstream: \`${prefix}/skill-index.md\` Task Spine；\`${prefix}/skills/requirement-intake-analysis.md\`、\`${prefix}/skills/architecture-impact-test-forecast.md\`、\`${prefix}/skills/minimal-convergent-self-test.md\`、\`${prefix}/skills/repo-submit.md\`、\`${prefix}/skills/tapd-submit-backfill.md\`
 
 Update: \`aafe update --workflow-mode=ask|autonomous\`
@@ -152,7 +152,7 @@ Update: \`aafe update --workflow-mode=ask|autonomous\`
 ## 1. Read config
 
 \`\`\`text
-.aafe.config.json → mode.workflow
+.aafe/config.json → mode.workflow
 \`\`\`
 
 | 值 | 名称 | 默认 |
@@ -260,7 +260,7 @@ After \`skip\`, say so once and continue the remaining gates (e.g. skip Commit s
 
 ## 4. Session override
 
-If the user says in this turn「用询问模式 / 先问我 / 不要自动提交」→ treat remaining gates as \`ask\` for this task only; do not rewrite \`.aafe.config.json\`.
+If the user says in this turn「用询问模式 / 先问我 / 不要自动提交」→ treat remaining gates as \`ask\` for this task only; do not rewrite \`.aafe/config.json\`.
 
 If the user says「按自主判断继续 / 你自己决定」→ treat remaining gates as \`autonomous\` for this task only.
 
@@ -278,6 +278,6 @@ To persist: \`aafe update --workflow-mode=ask|autonomous\`.
 `;
 }
 
-export function workflowModeSkill(agentPrefix = '.ai-agent') {
+export function workflowModeSkill(agentPrefix = '.aafe/runtime') {
   return workflowModeSkillContent(agentPrefix);
 }

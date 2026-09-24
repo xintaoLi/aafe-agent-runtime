@@ -35,7 +35,7 @@ export const AAFE_TEST_FROM_PR_RULE_FILE = 'aafe-test-from-pr.mdc';
 /** Matches the historical uitest trigger phrases so Cursor selects this skill instead. */
 export const AAFE_TEST_FROM_PR_DESCRIPTION = '用户说「分析此PR <PR URL>影响并生成测试用例」「按 PR 补测试」「执行 PR 分析生成测试用例」「生成测试用例并执行e2e测试」或直接贴出 GitHub/工蜂 PR/MR 链接时，跑 aafe test --pr=<url>（要执行再加 --run）。禁止安装或调用 uitest / @aafe/ai-test。';
 
-export function aafeTestFromPrSkillContent(agentPrefix = '.ai-agent') {
+export function aafeTestFromPrSkillContent(agentPrefix = '.aafe/runtime') {
   return `# Skill: AAFE Test from PR
 
 Trigger: 用户要按 PR/MR **生成测试用例**、**补测试**、**执行 e2e** 或 **输出报告**，包括直接贴出 PR/MR 链接。
@@ -75,7 +75,7 @@ Companion CLI: \`aafe test --pr=<url>\`（本包能力，不是 \`uitest\`）。
 }
 
 export function aafeTestFromPrCursorSkill(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   return [
     '---',
     `name: ${AAFE_TEST_FROM_PR_SKILL_DIR}`,
@@ -96,7 +96,7 @@ export function aafeTestFromPrCursorSkill(ctx = {}) {
 }
 
 export function aafeTestFromPrPointerRuleMdc(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   return `---
 description: ${AAFE_TEST_FROM_PR_DESCRIPTION}
 alwaysApply: false

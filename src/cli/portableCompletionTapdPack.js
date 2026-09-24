@@ -1,5 +1,5 @@
 /**
- * Portable completion + TAPD pack (no .ai-agent / monorepo path coupling).
+ * Portable completion + TAPD pack (no .aafe/runtime / monorepo path coupling).
  * Paths are relative to the bundle root: rules/ + skills/ + tapd.config.json
  */
 
@@ -149,8 +149,8 @@ alwaysApply: true
 
 ### Commit / PR（\`submit.cli\`）
 
-\`.aafe.config.json\` → \`submit.cli\`：\`git\`（默认，Token API / \`aafe repo pr\`，不依赖 gh）或 \`gtm\`（\`gtm commit\`/\`gtm pr\`）。  
-提交 / 拉取 / PR / MR 读 \`.aafe.config.json\` → \`repo.githubAccessToken\` / \`repo.gongfengAccessToken\`（或环境变量 \`GITHUB_TOKEN\` / \`GIT_PRIVATE_TOKEN\`）。  
+\`.aafe/config.json\` → \`submit.cli\`：\`git\`（默认，Token API / \`aafe repo pr\`，不依赖 gh）或 \`gtm\`（\`gtm commit\`/\`gtm pr\`）。  
+提交 / 拉取 / PR / MR 读 \`.aafe/config.json\` → \`repo.githubAccessToken\` / \`repo.gongfengAccessToken\`（或环境变量 \`GITHUB_TOKEN\` / \`GIT_PRIVATE_TOKEN\`）。  
 GitHub 先判定 \`GITHUB_TOKEN\` / \`GH_TOKEN\`，再判定 \`repo.githubAccessToken\`；解析到 Token 则临时注入环境并优先用 Token API，不要因为没有 \`gh\` 失败。创建 PR / MR 时带上 \`repo.reviewers\` / \`repo.labels\`。
 \`aafe update --submit-cli=git|gtm\` 可更新。
 
@@ -174,7 +174,7 @@ Trigger: 代码变更任务 + 用户确认要做影响分析。
 
 Rule: \`${RULE_IMPACT}\` · Next: \`${SKILL_SELF_TEST}\`
 
-## Context（均可选，无固定 .ai-agent 路径）
+## Context（均可选，无固定 .aafe/runtime 路径）
 
 1. 项目架构文档（\`docs/\`、README 架构节、Mermaid 等），按任务需要读取
 2. **仅映射本次任务改动文件** → 模块、路由、组件、Store、API、Worker、存储、测试点
@@ -358,7 +358,7 @@ Load from **this pack's bundle root** (same folder that contains \`rules/\` and 
 1. Rule: \`${RULE_IMPACT}\`
 2. Skills: \`${SKILL_IMPACT}\`, \`${SKILL_SELF_TEST}\`, \`${SKILL_TAPD}\`
 
-No \`.ai-agent\` or monorepo path required. TAPD config: \`${CONFIG_TAPD}\` in project workspace.
+No \`.aafe/runtime\` or monorepo path required. TAPD config: \`${CONFIG_TAPD}\` in project workspace.
 `;
 }
 

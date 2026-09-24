@@ -59,7 +59,7 @@ const KIND_MULTIPLIER = Object.freeze({
 });
 
 export class KnowledgeIndex {
-  constructor({ root, output = '.aafe' } = {}) {
+  constructor({ root, output = '.aafe/analyze' } = {}) {
     this.root = root;
     this.output = output;
     this.file = path.join(root, output, INDEX_FILE);
@@ -329,7 +329,7 @@ export class KnowledgeIndex {
  * Load the persisted index, rebuilding it from the store when it is missing or
  * from an older format.
  */
-export async function openKnowledgeIndex(store, { root, output = '.aafe', rebuild = false } = {}) {
+export async function openKnowledgeIndex(store, { root, output = '.aafe/analyze', rebuild = false } = {}) {
   const index = new KnowledgeIndex({ root, output });
   if (!rebuild && await index.load()) return index;
   await index.build(store);

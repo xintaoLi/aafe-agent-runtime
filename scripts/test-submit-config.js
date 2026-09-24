@@ -225,7 +225,7 @@ assert.equal(fallbackPlan.mode, 'gh-fallback');
 assert.match(fallbackPlan.warning, /降级使用 gh pr create/);
 assert.deepEqual(fallbackPlan.reviewers, ['alice']);
 
-const repoSkill = repoSubmitSkillContent('.ai-agent');
+const repoSkill = repoSubmitSkillContent('.aafe/runtime');
 assert.match(repoSkill, /不依赖/);
 assert.match(repoSkill, /aafe repo pr/);
 assert.match(repoSkill, /githubAccessToken/);

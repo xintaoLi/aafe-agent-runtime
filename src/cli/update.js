@@ -85,10 +85,10 @@ async function updateCurrentProjectFromInstalledRuntime(options) {
         e2e: options.e2e ?? null,
         forceAnalyze
       },
-      preserved: ['.ai-agent/project.md', '.ai-agent/project-skills/**', '.ai-agent/rules/**', '.aafe-memory/**'],
+      preserved: ['.aafe/runtime/project.md', '.aafe/runtime/project-skills/**', '.aafe/runtime/rules/**', '.aafe/memory/**'],
       summary: forceAnalyze
-        ? 'Would refresh generated .ai-agent runtime, migrate leftover files, and force-run analyze (overwrite facts and migrate older analyze output). Project-owned knowledge would be preserved.'
-        : 'Would refresh generated .ai-agent runtime, Skill Index On-Demand router, editor adapters and projectKnowledge config from the currently installed aafe package without reinstalling the package. Project-owned knowledge would be preserved.'
+        ? 'Would refresh generated .aafe/runtime runtime, migrate leftover files, and force-run analyze (overwrite facts and migrate older analyze output). Project-owned knowledge would be preserved.'
+        : 'Would refresh generated .aafe/runtime runtime, Skill Index On-Demand router, editor adapters and projectKnowledge config from the currently installed aafe package without reinstalling the package. Project-owned knowledge would be preserved.'
     }, null, 2));
     return;
   }
@@ -144,7 +144,7 @@ async function updateCurrentProjectFromInstalledRuntime(options) {
     mode: 'project-runtime',
     package: options.packageName,
     currentVersion: options.currentVersion,
-    preserved: ['.ai-agent/project.md', '.ai-agent/project-skills/**', '.ai-agent/rules/**', '.aafe-memory/**'],
+    preserved: ['.aafe/runtime/project.md', '.aafe/runtime/project-skills/**', '.aafe/runtime/rules/**', '.aafe/memory/**'],
     migration,
     analyze: forceAnalyze
       ? {
@@ -158,8 +158,8 @@ async function updateCurrentProjectFromInstalledRuntime(options) {
     knowledge,
     doctor,
     summary: forceAnalyze
-      ? 'Refreshed generated .ai-agent runtime, force-ran analyze (overwrite facts and migrate older analyze output), and preserved project-owned knowledge.'
-      : 'Refreshed generated .ai-agent runtime, Skill Index On-Demand router, editor adapters and projectKnowledge config from the currently installed aafe package. Project-owned knowledge was preserved.'
+      ? 'Refreshed generated .aafe/runtime runtime, force-ran analyze (overwrite facts and migrate older analyze output), and preserved project-owned knowledge.'
+      : 'Refreshed generated .aafe/runtime runtime, Skill Index On-Demand router, editor adapters and projectKnowledge config from the currently installed aafe package. Project-owned knowledge was preserved.'
   }, null, 2));
 
   if (doctor.status === 'fail') process.exitCode = 1;
@@ -286,7 +286,7 @@ function summarizeAnalyzePersist(persist) {
 
 async function readProjectConfig(root) {
   try {
-    return JSON.parse(await readFile(pathToFileURL(`${root.endsWith('/') ? root : `${root}/`}.aafe.config.json`), 'utf8'));
+    return JSON.parse(await readFile(pathToFileURL(`${root.endsWith('/') ? root : `${root}/`}.aafe/config.json`), 'utf8'));
   } catch {
     return {};
   }
@@ -303,7 +303,7 @@ function resolveEditors(options, config, detection) {
   }
   // Always merge auto-detected agent environments (Hermes/OpenClaw) into the
   // resolved editor list, regardless of config. This ensures AAFE adapters for
-  // agent runtimes are generated even when .aafe.config.json pins a specific
+  // agent runtimes are generated even when .aafe/config.json pins a specific
   // editor (e.g. cursor). Detection is additive — it never removes editors.
   if (Array.isArray(detection.editors)) {
     for (const e of detection.editors) {

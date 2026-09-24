@@ -71,27 +71,27 @@ export async function writeLayeredCursorAdapters({
   // Refresh project-owned rule bodies only when missing; path refs stay workspace-relative for layered installs.
   if (options.installRoot) {
     await writeIfAllowed(
-      path.join(options.installRoot, '.ai-agent/rules/task-completion-impact.mdc'),
+      path.join(options.installRoot, '.aafe/runtime/rules/task-completion-impact.mdc'),
       taskCompletionImpactProjectRuleMdc({ agentPrefix: ctx.agentPrefix }),
       { ...options, force: false }
     );
     await writeIfAllowed(
-      path.join(options.installRoot, '.ai-agent/rules/requirement-intake-analysis.mdc'),
+      path.join(options.installRoot, '.aafe/runtime/rules/requirement-intake-analysis.mdc'),
       requirementIntakeProjectRuleMdc({ agentPrefix: ctx.agentPrefix }),
       { ...options, force: false }
     );
     await writeIfAllowed(
-      path.join(options.installRoot, '.ai-agent/rules/tapd-submit-backfill.mdc'),
+      path.join(options.installRoot, '.aafe/runtime/rules/tapd-submit-backfill.mdc'),
       tapdSubmitProjectRuleMdc({ agentPrefix: ctx.agentPrefix }),
       { ...options, force: false }
     );
     await writeIfAllowed(
-      path.join(options.installRoot, '.ai-agent/rules/new-file-license.mdc'),
+      path.join(options.installRoot, '.aafe/runtime/rules/new-file-license.mdc'),
       fileLicenseProjectRuleMdc({ agentPrefix: ctx.agentPrefix }),
       { ...options, force: false }
     );
     await writeIfAllowed(
-      path.join(options.installRoot, '.ai-agent/rules/workflow-mode.mdc'),
+      path.join(options.installRoot, '.aafe/runtime/rules/workflow-mode.mdc'),
       workflowModeProjectRuleMdc({ agentPrefix: ctx.agentPrefix }),
       { ...options, force: false }
     );
@@ -162,7 +162,7 @@ export async function migrateInstallCursorToWorkspace({
         'Migration policy:',
         '- ONLY .cursor content is moved/merged to workspace root.',
         `- ${RETAIN_IN_INSTALL_DIR.join(', ')} remain in the install directory and are NOT copied to workspace root.`,
-        `- References inside .cursor were rewritten to point to ${moduleRelativePath}/.ai-agent, ${moduleRelativePath}/.docs and ${moduleRelativePath}/.aafe.config.json.`,
+        `- References inside .cursor were rewritten to point to ${moduleRelativePath}/.aafe/runtime, ${moduleRelativePath}/.aafe/docs and ${moduleRelativePath}/.aafe/config.json.`,
         '',
         'You can remove this backup after verifying the workspace-root Cursor configuration.'
       ].join('\n')
@@ -184,7 +184,7 @@ function moduleContextManifest(ctx) {
     retainInInstallDir: [...RETAIN_IN_INSTALL_DIR],
     cursorOnlyAtWorkspaceRoot: true,
     generatedBy: '@aafe/agent-runtime',
-    note: 'Only .cursor lives at workspace root. Runtime knowledge (.ai-agent/.docs) stays in install dir; .cursor files are pointers with rewritten paths.'
+    note: 'Only .cursor lives at workspace root. Runtime knowledge (.aafe/docs) stays in install dir; .cursor files are pointers with rewritten paths.'
   }, null, 2)}\n`;
 }
 
@@ -244,7 +244,7 @@ async function copyDirectoryWithRewrite(sourceDir, targetDir, ctx, options, sour
 }
 
 function shouldSkipCursorMigrationEntry(name) {
-  return RETAIN_IN_INSTALL_DIR.includes(name) || name === '.ai-agent' || name === '.docs';
+  return RETAIN_IN_INSTALL_DIR.includes(name) || name === '.aafe/runtime' || name === '.aafe/docs';
 }
 
 async function mergeWorkspaceHooksJson(hooksJsonPath, moduleName, ctx, options) {
@@ -309,7 +309,7 @@ function cursorSkillRouterRules(ctx) {
   return [
     '---',
     `description: AAFE Skill Index On-Demand Router (${ctx.moduleName})`,
-    'alwaysApply: false',
+    'alwaysApply: true',
     `globs: ${ctx.moduleGlob}`,
     '---',
     '',
@@ -318,7 +318,7 @@ function cursorSkillRouterRules(ctx) {
     'For every task in this repository module:',
     `1. Read \`${ctx.agentPrefix}/skill-index.md\` first.`,
     `2. Read \`${ctx.agentPrefix}/project.md\` only when repository context is needed.`,
-    `3. Read \`.aafe.config.json\` → \`mode.workflow\` (default \`ask\`). Load \`${ctx.agentPrefix}/skills/workflow-mode.md\` before the first interactive gate.`,
+    `3. Read \`${ctx.configPath}\` → \`mode.workflow\` (default \`ask\`). Load \`${ctx.agentPrefix}/skills/workflow-mode.md\` before the first interactive gate.`,
     `3b. ${taskSpinePointerLine(ctx.agentPrefix)}`,
     `4. Only when the task matches a domain, read the matching \`${ctx.agentPrefix}/project-skills/<domain>/SKILL.md\`.`,
     `5. For non-trivial frontend work, then follow \`${ctx.agentPrefix}/runtime/*\` and \`${ctx.agentPrefix}/pipelines/*\`.`,
@@ -336,7 +336,7 @@ function editorSkillEntry(name, ctx) {
     '',
     `Read \`${ctx.agentPrefix}/skill-index.md\` first, then \`${ctx.agentPrefix}/project.md\` if present, and only then load the matching \`${ctx.agentPrefix}/project-skills/<domain>/SKILL.md\` on demand.`,
     '',
-    'Do not copy project knowledge into this editor directory. The single source of truth is the module `.ai-agent` directory.',
+    'Do not copy project knowledge into this editor directory. The single source of truth is the module `.aafe/runtime` directory.',
     ''
   ].join('\n');
 }
@@ -373,7 +373,7 @@ function cursorRules(ctx) {
     `# AAFE Architecture Runtime (${ctx.moduleName})`,
     '',
     'For every non-trivial frontend task after the Skill Router step:',
-    `0. Read \`.aafe.config.json\` → \`mode.workflow\` (default \`ask\`) and follow \`aafe-workflow-mode.mdc\` / \`${ctx.agentPrefix}/skills/workflow-mode.md\` before the first interactive gate.`,
+    `0. Read \`${ctx.configPath}\` → \`mode.workflow\` (default \`ask\`) and follow \`aafe-workflow-mode.mdc\` / \`${ctx.agentPrefix}/skills/workflow-mode.md\` before the first interactive gate.`,
     `0a. ${taskSpinePointerLine(ctx.agentPrefix)}`,
     `0b. After concrete requirement (TAPD or user), follow \`aafe-requirement-intake-analysis.mdc\` / \`${ctx.agentPrefix}/skills/requirement-intake-analysis.md\`: TAPD pull + branch association (ID mismatch must continue branch switch/create unless user already confirmed current branch) → if TAPD contains Figma, fetch structured design + screenshot via Figma MCP → clarify → history → scope/root cause → Plan gate if large.`,
     `1. Read \`${ctx.agentPrefix}/runtime/engine.md\`.`,

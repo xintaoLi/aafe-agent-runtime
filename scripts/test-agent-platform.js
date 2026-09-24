@@ -708,7 +708,7 @@ assert.equal(testRunDenied.status, 'skipped');
 const fixture = await mkdtemp(path.join(tmpdir(), 'aafe-fixture-'));
 try {
   await writeFixture(fixture);
-  const knowledge = new KnowledgeStore({ root: fixture, output: '.aafe' });
+  const knowledge = new KnowledgeStore({ root: fixture, output: '.aafe/analyze' });
   assert.equal(await knowledge.exists(), true);
   assert.deepEqual((await knowledge.staleness()).stale, false);
   assert.equal(await knowledge.findModuleByFile('src/user/UserList.jsx'), 'user');
@@ -1048,7 +1048,7 @@ try {
   assert.equal(runs[0].status, 'complete');
 
   // --- knowledge retrieval index --------------------------------------------
-  const searchIndex = await new KnowledgeIndex({ root: fixture, output: '.aafe' }).build(knowledge);
+  const searchIndex = await new KnowledgeIndex({ root: fixture, output: '.aafe/analyze' }).build(knowledge);
   assert.ok(searchIndex.size > 0);
 
   const byPath = searchIndex.search('UserList');
@@ -1063,7 +1063,7 @@ try {
 
   const indexRef = await searchIndex.save();
   assert.match(indexRef, /search\.json$/);
-  const reloaded = new KnowledgeIndex({ root: fixture, output: '.aafe' });
+  const reloaded = new KnowledgeIndex({ root: fixture, output: '.aafe/analyze' });
   assert.equal(await reloaded.load(), true);
   assert.equal(reloaded.size, searchIndex.size);
   assert.deepEqual(reloaded.search('UserList'), searchIndex.search('UserList'));
@@ -1102,20 +1102,20 @@ try {
   // An index older than the analysis it describes points agents at code that
   // has moved, so it must lose to a rebuild.
   const future = new Date(Date.now() + 60_000);
-  await utimes(path.join(fixture, '.aafe/modules/index.json'), future, future);
-  assert.equal(await new KnowledgeIndex({ root: fixture, output: '.aafe' }).load(), false, 'a stale index must not load');
+  await utimes(path.join(fixture, '.aafe/analyze/modules/index.json'), future, future);
+  assert.equal(await new KnowledgeIndex({ root: fixture, output: '.aafe/analyze' }).load(), false, 'a stale index must not load');
   const past = new Date(Date.now() - 60_000);
-  await utimes(path.join(fixture, '.aafe/modules/index.json'), past, past);
-  assert.equal(await new KnowledgeIndex({ root: fixture, output: '.aafe' }).load(), true);
+  await utimes(path.join(fixture, '.aafe/analyze/modules/index.json'), past, past);
+  assert.equal(await new KnowledgeIndex({ root: fixture, output: '.aafe/analyze' }).load(), true);
 
   // Older on-disk formats are rebuilt rather than misread.
   await writeFile(
-    path.join(fixture, '.aafe/knowledge/index/json/search.json'),
+    path.join(fixture, '.aafe/analyze/knowledge/index/json/search.json'),
     JSON.stringify({ version: 1, entries: [{ id: 'x', kind: 'module' }], postings: { x: [0] } }),
     'utf8'
   );
-  assert.equal(await new KnowledgeIndex({ root: fixture, output: '.aafe' }).load(), false);
-  const healed = await openKnowledgeIndex(knowledge, { root: fixture, output: '.aafe' });
+  assert.equal(await new KnowledgeIndex({ root: fixture, output: '.aafe/analyze' }).load(), false);
+  const healed = await openKnowledgeIndex(knowledge, { root: fixture, output: '.aafe/analyze' });
   assert.ok(healed.size > 1, 'openKnowledgeIndex must rebuild past a version mismatch');
   await searchIndex.save();
 
@@ -1150,9 +1150,9 @@ try {
   assert.ok(leakScope.rules.includes('memory-leak'));
   assert.ok(!leakScope.rules.includes('memory-data-pipeline'));
 
-  const memoryFiles = memoryDiagnosisRuntimeFiles('.ai-agent');
-  assert.ok(memoryFiles['.ai-agent/frontend-memory/rules/memory-gate.md']);
-  assert.ok(memoryFiles['.ai-agent/frontend-memory/agents/memory-agent.schema.json']);
+  const memoryFiles = memoryDiagnosisRuntimeFiles('.aafe/runtime');
+  assert.ok(memoryFiles['.aafe/runtime/frontend-memory/rules/memory-gate.md']);
+  assert.ok(memoryFiles['.aafe/runtime/frontend-memory/agents/memory-agent.schema.json']);
 }
 
 // --- DDD enablement gate -------------------------------------------------
@@ -1293,19 +1293,19 @@ try {
   }
 
   // --- Generated ddd/ tree --------------------------------------------------
-  const dddFiles = dddRuntimeFiles('.ai-agent');
+  const dddFiles = dddRuntimeFiles('.aafe/runtime');
   assert.equal(Object.keys(dddFiles).length, 39, 'the pack is 1 SKILL + 8 rules + 15 skills + 15 schemas');
   for (const skill of DDD_SKILL_ORDER) {
-    assert.ok(dddFiles[`.ai-agent/ddd/skills/${skill}/SKILL.md`], `missing SKILL.md for ${skill}`);
+    assert.ok(dddFiles[`.aafe/runtime/ddd/skills/${skill}/SKILL.md`], `missing SKILL.md for ${skill}`);
   }
   for (const rule of DDD_RULE_ORDER) {
-    assert.ok(dddFiles[`.ai-agent/ddd/rules/${rule}.md`], `missing rule file for ${rule}`);
+    assert.ok(dddFiles[`.aafe/runtime/ddd/rules/${rule}.md`], `missing rule file for ${rule}`);
   }
   for (const [name, content] of Object.entries(dddFiles)) {
     if (name.endsWith('.schema.json')) JSON.parse(content);
   }
-  assert.match(dddFiles['.ai-agent/ddd/SKILL.md'], /DDD is opt-in/);
-  assert.match(dddFiles['.ai-agent/ddd/rules/ddd-gate.md'], /MUST NOT activate DDD/);
+  assert.match(dddFiles['.aafe/runtime/ddd/SKILL.md'], /DDD is opt-in/);
+  assert.match(dddFiles['.aafe/runtime/ddd/rules/ddd-gate.md'], /MUST NOT activate DDD/);
 
   // --- Frontend pattern enablement gate --------------------------------------
   for (const request of [
@@ -1534,19 +1534,19 @@ try {
   assert.ok(bridged.results['ddd-pattern-bridge'], 'the DDD pipeline must run the pattern bridge');
 
   // --- Generated frontend-engineering/ tree ----------------------------------
-  const patternFiles = patternRuntimeFiles('.ai-agent');
+  const patternFiles = patternRuntimeFiles('.aafe/runtime');
   assert.equal(Object.keys(patternFiles).length, 61,
     'the pack is 1 SKILL + 22 rules + 23 skills + 11 schemas + 4 references');
   for (const domain of PATTERN_DOMAINS) {
-    assert.ok(patternFiles[`.ai-agent/frontend-engineering/rules/${domain.id}-rules.md`], `missing rules for ${domain.id}`);
-    assert.ok(patternFiles[`.ai-agent/frontend-engineering/skills/${domain.id}/SKILL.md`], `missing SKILL.md for ${domain.id}`);
+    assert.ok(patternFiles[`.aafe/runtime/frontend-engineering/rules/${domain.id}-rules.md`], `missing rules for ${domain.id}`);
+    assert.ok(patternFiles[`.aafe/runtime/frontend-engineering/skills/${domain.id}/SKILL.md`], `missing SKILL.md for ${domain.id}`);
   }
   for (const [name, content] of Object.entries(patternFiles)) {
     if (name.endsWith('.schema.json')) JSON.parse(content);
   }
-  assert.match(patternFiles['.ai-agent/frontend-engineering/SKILL.md'], /PATTERN-SYSTEM-001/);
-  assert.match(patternFiles['.ai-agent/frontend-engineering/rules/pattern-gate.md'], /MUST NOT be activated merely/);
-  assert.match(patternFiles['.ai-agent/frontend-engineering/rules/pattern-composition.md'], /RULE-014/);
+  assert.match(patternFiles['.aafe/runtime/frontend-engineering/SKILL.md'], /PATTERN-SYSTEM-001/);
+  assert.match(patternFiles['.aafe/runtime/frontend-engineering/rules/pattern-gate.md'], /MUST NOT be activated merely/);
+  assert.match(patternFiles['.aafe/runtime/frontend-engineering/rules/pattern-composition.md'], /RULE-014/);
 } finally {
   await rm(fixture, { recursive: true, force: true });
 }
@@ -1656,59 +1656,89 @@ try {
     }
   }));
   await write('.aafe.config.json', JSON.stringify({
+    runtime: '.ai-agent',
+    memory: { path: '.aafe-memory' },
+    projectKnowledge: {
+      entry: '.ai-agent/project.md',
+      skillsPath: '.ai-agent/project-skills',
+      index: '.ai-agent/skill-index.md'
+    },
+    sdd: { root: 'openspec' },
     analyze: { docsOut: '.legacy-out', llm: { agents: { architecture: true, testing: true } } }
   }));
+  await write('.aafe.agents.json', JSON.stringify({
+    version: 1,
+    agents: { 'test-agent': { enabled: false, provider: 'local', ref: 'builtin:test-agent' } }
+  }));
+  await write('.aafe-memory/summary.md', 'memory');
+  await write('.docs/guide.md', 'docs');
+  await write('openspec/specs/auth/spec.md', 'spec');
+  await write('.ai-agent/rules/project-only.mdc', 'legacy project rule');
+  await write('.aafe/runtime/rules/project-only.mdc', 'current project rule');
+  await write('local.settings.e2e.aafe.cjs', "require('./.aafe.config.json'); // .ai-agent/rules\n");
+  await write('.gitignore', '.aafe/\n.ai-agent/\n.aafe-memory/\n.docs/\n');
 
   // Superseded skills stay until their replacement exists, so that a failed or
   // partial update never leaves the project with neither copy.
   let pending = await planMigrations(migrationRoot);
   assert.ok(!pending.some((entry) => entry.id === 'superseded-flat-ddd-skills'),
-    'flat DDD skills must survive while .ai-agent/ddd/ is absent');
+    'flat DDD skills must survive while .aafe/runtime/ddd/ is absent');
   assert.ok(await fileExists('.ai-agent/skills/ddd-discovery.md'));
-
-  // Same for agent wiring: writing a stub .aafe.agents.json here would stop
-  // bootstrap from ever seeding the real defaults.
-  assert.ok(!pending.some((entry) => entry.id === 'analyze-llm-agents'),
-    'legacy agent wiring must wait for .aafe.agents.json to exist');
-
-  await write('.ai-agent/ddd/SKILL.md', 'ddd pack');
-  await write('.aafe.agents.json', JSON.stringify({
-    version: 1,
-    agents: { 'test-agent': { enabled: false, provider: 'local', ref: 'builtin:test-agent' } }
-  }));
-
-  pending = await planMigrations(migrationRoot);
-  assert.equal(pending.length, 4, 'every legacy artefact must be detected once the layout is complete');
-  assert.deepEqual(await readJsonFile('.aafe.config.json'), {
-    analyze: { docsOut: '.legacy-out', llm: { agents: { architecture: true, testing: true } } }
-  }, 'planning must not touch the project');
+  assert.ok(pending.some((entry) => entry.id === 'single-aafe-directory-layout'));
+  assert.deepEqual((await readJsonFile('.aafe.config.json')).runtime, '.ai-agent', 'planning must not touch the project');
 
   const dry = await runMigrations(migrationRoot, { dryRun: true });
-  assert.equal(dry.migrated, 4);
+  assert.equal(dry.migrated, 2);
   assert.ok(await fileExists('.ai-agent/memory/file-license-ok.json'), 'a dry run must change nothing');
 
   const report = await runMigrations(migrationRoot);
-  assert.equal(report.migrated, 4);
+  assert.equal(report.migrated, 5);
 
-  assert.equal(await fileExists('.ai-agent/skills/ddd-discovery.md'), false);
-  assert.equal(await fileExists('.ai-agent/skills/aggregate-designer.md'), false);
+  assert.equal(await fileExists('.aafe/memory/summary.md'), true);
+  assert.equal(await fileExists('.aafe/docs/guide.md'), true);
+  assert.equal(await fileExists('.aafe/sdd/specs/auth/spec.md'), true);
+  assert.equal(await fileExists('.aafe/migrations/single-aafe-directory-layout/conflicts.jsonl'), true,
+    'divergent project files must be preserved and reported instead of discarded');
+  assert.equal(await readFile(path.join(migrationRoot, '.aafe/runtime/rules/project-only.mdc'), 'utf8'), 'current project rule');
+  assert.match(await readFile(path.join(migrationRoot, 'local.settings.e2e.aafe.cjs'), 'utf8'),
+    /\.aafe\/config\.json.*\.aafe\/runtime\/rules/,
+    'project-owned adapters must keep working after their referenced paths move');
+  assert.equal(await fileExists('.aafe.config.json'), false);
+  assert.equal(await fileExists('.aafe.agents.json'), false);
+  const migratedIgnore = await readFile(path.join(migrationRoot, '.gitignore'), 'utf8');
+  assert.match(migratedIgnore, /^\.aafe\/$/m);
+  assert.doesNotMatch(migratedIgnore, /^!\.aafe\/sdd/m);
+  assert.doesNotMatch(migratedIgnore, /^\.ai-agent\/$/m);
+
+  await write('.aafe/runtime/ddd/SKILL.md', 'ddd pack');
+  const cleanup = await runMigrations(migrationRoot);
+  assert.equal(cleanup.migrated, 1);
+
+  assert.equal(await fileExists('.aafe/runtime/skills/ddd-discovery.md'), false);
+  assert.equal(await fileExists('.aafe/runtime/skills/aggregate-designer.md'), false);
 
   // The legacy blob's own fingerprint has to survive: reusing the current
   // template's would silently vouch for headers nobody re-checked.
-  assert.equal(await fileExists('.ai-agent/memory/file-license-ok.json'), false);
-  const licenseLines = (await readFile(path.join(migrationRoot, '.ai-agent/memory/file-license-ok.jsonl'), 'utf8'))
+  assert.equal(await fileExists('.aafe/runtime/memory/file-license-ok.json'), false);
+  const licenseLines = (await readFile(path.join(migrationRoot, '.aafe/runtime/memory/file-license-ok.jsonl'), 'utf8'))
     .trim().split('\n').map((line) => JSON.parse(line));
   assert.equal(licenseLines.length, 1, 'entries that were never ok must not be carried over');
   assert.deepEqual(licenseLines[0], {
     path: 'src/a.ts', ok: true, fp: 'legacy-fp', style: 'block-star', at: '2026-01-01T00:00:00.000Z'
   });
 
-  const migratedConfig = await readJsonFile('.aafe.config.json');
+  const migratedConfig = await readJsonFile('.aafe/config.json');
+  assert.equal(migratedConfig.runtime, '.aafe/runtime');
+  assert.equal(migratedConfig.memory.path, '.aafe/memory');
+  assert.equal(migratedConfig.projectKnowledge.entry, '.aafe/runtime/project.md');
+  assert.equal(migratedConfig.projectKnowledge.skillsPath, '.aafe/runtime/project-skills');
+  assert.equal(migratedConfig.projectKnowledge.index, '.aafe/runtime/skill-index.md');
+  assert.equal(migratedConfig.sdd.root, '.aafe/sdd');
   assert.equal(migratedConfig.analyze.output, '.legacy-out', 'the configured output must keep pointing at the same place');
   assert.equal('docsOut' in migratedConfig.analyze, false);
   assert.equal('agents' in migratedConfig.analyze.llm, false);
 
-  const migratedAgents = await readJsonFile('.aafe.agents.json');
+  const migratedAgents = await readJsonFile('.aafe/agents.json');
   assert.deepEqual(migratedAgents.agents['test-agent'], {
     enabled: true, provider: 'local', ref: 'builtin:test-agent'
   }, 'carrying the legacy flag must not drop the rest of the wiring');
@@ -1721,7 +1751,8 @@ try {
   const analyzeCase = async (name, { docsOut, output, legacyFiles = [], currentFiles = [] }) => {
     const caseRoot = path.join(migrationRoot, 'analyze-cases', name);
     await mkdir(caseRoot, { recursive: true });
-    await writeFile(path.join(caseRoot, '.aafe.config.json'),
+    await mkdir(path.join(caseRoot, '.aafe'), { recursive: true });
+    await writeFile(path.join(caseRoot, '.aafe/config.json'),
       JSON.stringify({ analyze: { docsOut, output } }), 'utf8');
     for (const [dir, files] of [[docsOut, legacyFiles], [output, currentFiles]]) {
       for (const rel of files) {
@@ -1737,32 +1768,32 @@ try {
   // and the disk agree without overwriting anything.
   const mergedRoot = await analyzeCase('merged', {
     docsOut: '.legacy-analyze',
-    output: '.aafe',
+    output: '.aafe/analyze',
     legacyFiles: ['index.json', 'modules/a/README.md']
   });
   assert.equal(
-    await readFile(path.join(mergedRoot, '.aafe/modules/a/README.md'), 'utf8'), '.legacy-analyze',
+    await readFile(path.join(mergedRoot, '.aafe/analyze/modules/a/README.md'), 'utf8'), '.legacy-analyze',
     'nested artefacts must survive the merge'
   );
   assert.equal(await pathMissing(path.join(mergedRoot, '.legacy-analyze')), true);
-  assert.equal(JSON.parse(await readFile(path.join(mergedRoot, '.aafe.config.json'), 'utf8')).analyze.output, '.aafe');
+  assert.equal(JSON.parse(await readFile(path.join(mergedRoot, '.aafe/config.json'), 'utf8')).analyze.output, '.aafe/analyze');
 
   // Both hold artefacts: merging would file an older analysis next to the
   // current one with nothing marking it stale, so the old directory is left
   // for the user to delete.
   const keptRoot = await analyzeCase('kept', {
     docsOut: '.legacy-analyze',
-    output: '.aafe',
+    output: '.aafe/analyze',
     legacyFiles: ['index.json'],
     currentFiles: ['index.json']
   });
-  assert.equal(await readFile(path.join(keptRoot, '.aafe/index.json'), 'utf8'), '.aafe',
+  assert.equal(await readFile(path.join(keptRoot, '.aafe/analyze/index.json'), 'utf8'), '.aafe/analyze',
     'a stale artefact must never overwrite the current one');
   assert.equal(await pathMissing(path.join(keptRoot, '.legacy-analyze')), false);
 
   // A legacy path pointing outside the project is reported, never moved.
-  const escapeRoot = await analyzeCase('escape', { docsOut: '../../elsewhere', output: '.aafe' });
-  assert.equal(JSON.parse(await readFile(path.join(escapeRoot, '.aafe.config.json'), 'utf8')).analyze.output, '.aafe');
+  const escapeRoot = await analyzeCase('escape', { docsOut: '../../elsewhere', output: '.aafe/analyze' });
+  assert.equal(JSON.parse(await readFile(path.join(escapeRoot, '.aafe/config.json'), 'utf8')).analyze.output, '.aafe/analyze');
 
   // relocate(): directories merge, and content already at the destination was
   // written by the current version, so it wins over the stale copy.
@@ -1792,14 +1823,14 @@ async function writeFixture(root) {
     await writeFile(file, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
   };
 
-  await write('.aafe/manifest.json', {
+  await write('.aafe/analyze/manifest.json', {
     version: '1',
     project: { name: 'fixture', root: '.', version: '1.0.0' },
     analysis: { version: '0.3.0', timestamp: Date.now(), commit: null, formats: ['json'] },
-    output: '.aafe'
+    output: '.aafe/analyze'
   });
-  await write('.aafe/index.json', { project: 'fixture', stats: { files: 3 }, entrypoints: [] });
-  await write('.aafe/modules/index.json', {
+  await write('.aafe/analyze/index.json', { project: 'fixture', stats: { files: 3 }, entrypoints: [] });
+  await write('.aafe/analyze/modules/index.json', {
     modules: [
       { id: 'user', entry: 'modules/user/index.json', summary: {} },
       { id: 'app', entry: 'modules/app/index.json', summary: {} },
@@ -1829,29 +1860,29 @@ async function writeFixture(root) {
   };
 
   for (const [id, fixtureModule] of Object.entries(moduleFixtures)) {
-    await write(`.aafe/modules/${id}/index.json`, {
+    await write(`.aafe/analyze/modules/${id}/index.json`, {
       id,
       summary: {},
       routes: fixtureModule.routes,
       components: fixtureModule.components,
       dependencies: fixtureModule.dependencies
     });
-    await write(`.aafe/modules/${id}/json/architecture.json`, {
+    await write(`.aafe/analyze/modules/${id}/json/architecture.json`, {
       module: id,
       architecture: { kind: 'module', boundaries: { files: fixtureModule.files } }
     });
-    await write(`.aafe/modules/${id}/json/routes.json`, { routes: fixtureModule.routes });
-    await write(`.aafe/modules/${id}/json/components.json`, { components: fixtureModule.components });
-    await write(`.aafe/modules/${id}/json/features.json`, { features: [] });
-    await write(`.aafe/modules/${id}/json/dataflow.json`, { dataflow: { flows: [] } });
+    await write(`.aafe/analyze/modules/${id}/json/routes.json`, { routes: fixtureModule.routes });
+    await write(`.aafe/analyze/modules/${id}/json/components.json`, { components: fixtureModule.components });
+    await write(`.aafe/analyze/modules/${id}/json/features.json`, { features: [] });
+    await write(`.aafe/analyze/modules/${id}/json/dataflow.json`, { dataflow: { flows: [] } });
   }
 
-  await write('.aafe/knowledge/relations/json/modules.json', {
+  await write('.aafe/analyze/knowledge/relations/json/modules.json', {
     relations: [{ from: 'module:app', to: 'module:user', type: 'MODULE_DEPENDS', evidence: [] }]
   });
-  await write('.aafe/knowledge/relations/json/components.json', { relations: [] });
-  await write('.aafe/knowledge/relations/json/dataflow.json', { relations: [] });
-  await write('.aafe/knowledge/features/json/candidates.json', {
+  await write('.aafe/analyze/knowledge/relations/json/components.json', { relations: [] });
+  await write('.aafe/analyze/knowledge/relations/json/dataflow.json', { relations: [] });
+  await write('.aafe/analyze/knowledge/features/json/candidates.json', {
     candidates: [{
       id: 'feature:user-search',
       name: 'user search',
@@ -1860,9 +1891,9 @@ async function writeFixture(root) {
       confidence: 0.8
     }]
   });
-  await write('.aafe/knowledge/business/json/candidates.json', { candidates: [] });
-  await write('.aafe/knowledge/architecture/json/analysis.json', { modules: [], dependencies: [], risks: [] });
-  await write('.aafe/knowledge/repository/json/symbols.json', {
+  await write('.aafe/analyze/knowledge/business/json/candidates.json', { candidates: [] });
+  await write('.aafe/analyze/knowledge/architecture/json/analysis.json', { modules: [], dependencies: [], risks: [] });
+  await write('.aafe/analyze/knowledge/repository/json/symbols.json', {
     symbols: [
       { id: 'symbol:userPhoneSearch', name: 'searchByPhone', fileId: 'file:src/user/userPhoneSearch.js' },
       { id: 'symbol:invoiceTotal', name: 'invoiceTotal', fileId: 'file:src/billing/Invoice.jsx' }

@@ -72,7 +72,7 @@ try {
   }, { mode: 'local' }, '/aafe', { cwd: '/worktrees/task-1' }), /Weekly Mock E2E/);
   assert.deepEqual(resolveConfiguredTaskWorkspace({
     id: 'old-task', workspace: { id: 'web', cwd: '/repo/web' }
-  }, [{ id: 'web', cwd: '/repo/web', sharedPaths: ['.docs'] }]).workspace.sharedPaths, ['.docs']);
+  }, [{ id: 'web', cwd: '/repo/web', sharedPaths: ['.aafe/docs'] }]).workspace.sharedPaths, ['.aafe/docs']);
 
   // --- durable state and strict context isolation ---------------------------
   const store = new TaskStore({ root: fixture });
@@ -616,19 +616,19 @@ try {
 
   // --- Cloud clone must contain tracked native Cursor pointers -------------
   const readyRoot = path.join(fixture, 'ready');
-  await mkdir(path.join(readyRoot, '.ai-agent'), { recursive: true });
+  await mkdir(path.join(readyRoot, '.aafe/runtime'), { recursive: true });
   await mkdir(path.join(readyRoot, '.cursor/rules'), { recursive: true });
   await mkdir(path.join(readyRoot, '.cursor/skills/aafe-runtime'), { recursive: true });
-  await writeFile(path.join(readyRoot, '.aafe.config.json'), '{}');
-  await writeFile(path.join(readyRoot, '.ai-agent/skill-index.md'), '# index');
-  await writeFile(path.join(readyRoot, '.ai-agent/project.md'), '# project');
+  await writeFile(path.join(readyRoot, '.aafe/config.json'), '{}');
+  await writeFile(path.join(readyRoot, '.aafe/runtime/skill-index.md'), '# index');
+  await writeFile(path.join(readyRoot, '.aafe/runtime/project.md'), '# project');
   await writeFile(
     path.join(readyRoot, '.cursor/rules/aafe-skill-router.mdc'),
-    'Read `.ai-agent/skill-index.md`.'
+    'Read `.aafe/runtime/skill-index.md`.'
   );
   await writeFile(
     path.join(readyRoot, '.cursor/skills/aafe-runtime/SKILL.md'),
-    'The single source of truth is `.ai-agent`.'
+    'The single source of truth is `.aafe/runtime`.'
   );
   await execFileAsync('git', ['init'], { cwd: readyRoot });
   let readiness = await inspectCloudProjectReadiness(readyRoot);
@@ -639,15 +639,15 @@ try {
   assert.equal(readiness.ready, true);
   assert.equal(readiness.activation, 'cursor-project-native');
 
-  await writeFile(path.join(readyRoot, '.aafe.config.json'), JSON.stringify({ sdd: { enabled: true } }));
+  await writeFile(path.join(readyRoot, '.aafe/config.json'), JSON.stringify({ sdd: { enabled: true } }));
   readiness = await inspectCloudProjectReadiness(readyRoot);
   assert.equal(readiness.ready, false);
-  assert.ok(readiness.missing.includes('.ai-agent/sdd/SKILL.md'));
-  await mkdir(path.join(readyRoot, '.ai-agent/sdd'), { recursive: true });
-  await writeFile(path.join(readyRoot, '.ai-agent/sdd/SKILL.md'), '# SDD');
+  assert.ok(readiness.missing.includes('.aafe/runtime/sdd/SKILL.md'));
+  await mkdir(path.join(readyRoot, '.aafe/runtime/sdd'), { recursive: true });
+  await writeFile(path.join(readyRoot, '.aafe/runtime/sdd/SKILL.md'), '# SDD');
   await writeFile(
     path.join(readyRoot, '.cursor/rules/aafe-sdd-gate.mdc'),
-    'Source of truth: `.ai-agent/sdd/SKILL.md`.'
+    'Source of truth: `.aafe/runtime/sdd/SKILL.md`.'
   );
   await execFileAsync('git', ['add', '.'], { cwd: readyRoot });
   readiness = await assertCloudProjectReadiness(readyRoot);
@@ -658,13 +658,13 @@ try {
   await mkdir(repo, { recursive: true });
   await execFileAsync('git', ['init', '-q', '-b', 'main', '.'], { cwd: repo });
   await writeFile(path.join(repo, 'a.txt'), 'hello\n', 'utf8');
-  await writeFile(path.join(repo, '.gitignore'), 'node_modules/\npackages/web/.docs/\n', 'utf8');
+  await writeFile(path.join(repo, '.gitignore'), 'node_modules/\npackages/web/.aafe/docs/\n', 'utf8');
   await mkdir(path.join(repo, 'node_modules', 'left-pad'), { recursive: true });
   await writeFile(path.join(repo, 'node_modules', 'left-pad', 'package.json'), '{"v":1}\n', 'utf8');
-  await mkdir(path.join(repo, 'packages/web/.docs/architecture-chema/mock'), { recursive: true });
-  await mkdir(path.join(repo, 'packages/web/.docs/architecture-chema/tests/source-run'), { recursive: true });
-  await writeFile(path.join(repo, 'packages/web/.docs/architecture-chema/mock/fixture.json'), '{"ok":true}\n', 'utf8');
-  await writeFile(path.join(repo, 'packages/web/.docs/architecture-chema/tests/source-run/report.json'), '{}\n', 'utf8');
+  await mkdir(path.join(repo, 'packages/web/.aafe/docs/architecture-chema/mock'), { recursive: true });
+  await mkdir(path.join(repo, 'packages/web/.aafe/docs/architecture-chema/tests/source-run'), { recursive: true });
+  await writeFile(path.join(repo, 'packages/web/.aafe/docs/architecture-chema/mock/fixture.json'), '{"ok":true}\n', 'utf8');
+  await writeFile(path.join(repo, 'packages/web/.aafe/docs/architecture-chema/tests/source-run/report.json'), '{}\n', 'utf8');
   await execFileAsync('git', ['add', '-A'], { cwd: repo });
   await execFileAsync('git', [
     '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-qm', 'init'
@@ -726,10 +726,10 @@ try {
   const assets = await workspaces.acquire({
     id: 'task-wt-assets', baseBranch: 'main', workspace: {
       cwd: nestedWorkspace, mode: 'local',
-      sharedPaths: [{ path: '.docs/architecture-chema', shadow: ['tests'] }]
+      sharedPaths: [{ path: '.aafe/docs/architecture-chema', shadow: ['tests'] }]
     }
   });
-  const borrowedAssets = path.join(assets.cwd, 'packages/web/.docs/architecture-chema');
+  const borrowedAssets = path.join(assets.cwd, 'packages/web/.aafe/docs/architecture-chema');
   assert.equal((await readFile(path.join(borrowedAssets, 'mock/fixture.json'), 'utf8')).trim(), '{"ok":true}');
   assert.equal((await lstat(path.join(borrowedAssets, 'mock'))).isSymbolicLink(), true);
   assert.equal((await lstat(path.join(borrowedAssets, 'tests'))).isSymbolicLink(), false);
@@ -737,7 +737,7 @@ try {
     'task report output must not leak in from the source checkout');
   await mkdir(path.join(borrowedAssets, 'tests/task-run'), { recursive: true });
   await writeFile(path.join(borrowedAssets, 'tests/task-run/report.json'), '{}\n', 'utf8');
-  assert.equal(await exists(path.join(repo, 'packages/web/.docs/architecture-chema/tests/task-run/report.json')), false,
+  assert.equal(await exists(path.join(repo, 'packages/web/.aafe/docs/architecture-chema/tests/task-run/report.json')), false,
     'task report writes must stay isolated');
   workspaces.release('task-wt-assets');
   await workspaces.remove('task-wt-assets', { repoRoot: repo, force: true });
@@ -833,7 +833,7 @@ try {
   // --- the lease and the PR are facts about the task, not log lines ---------
   let leasedPrompt = '';
   const leasedStore = new TaskStore({ root: path.join(fixture, 'leased') });
-  await writeFile(path.join(repo, '.aafe.config.json'), JSON.stringify({
+  await writeFile(path.join(repo, '.aafe/config.json'), JSON.stringify({
     repo: { githubAccessToken: 'ghp_workspace_cfg' }
   }), 'utf8');
   let leasedEnvVars = null;

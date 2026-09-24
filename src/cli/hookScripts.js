@@ -44,7 +44,7 @@ export function taskCompletionHookScript(ctx = {}) {
     ? [
         '',
         `MODULE_DIR="${ctx.moduleRelativePath}"`,
-        'if [ -f "${MODULE_DIR}/.aafe.config.json" ]; then',
+        'if [ -f "${MODULE_DIR}/.aafe/config.json" ]; then',
         '  cd "${MODULE_DIR}" || exit 0',
         'fi'
       ]

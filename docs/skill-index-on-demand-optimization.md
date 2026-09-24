@@ -1,7 +1,7 @@
 # AAFE Project Skills 索引按需加载优化说明
 
 > 版本目标：`@aafe/agent-runtime@0.1.7`  
-> 适用场景：多编辑器（Cursor / CodeBuddy / Claude / Codex / VS Code 等）共用同一套 `.ai-agent` 项目知识  
+> 适用场景：多编辑器（Cursor / CodeBuddy / Claude / Codex / VS Code 等）共用同一套 `.aafe/runtime` 项目知识  
 > 关联项目样例：`bklog/web`
 
 ---
@@ -12,23 +12,23 @@
 
 `@aafe/agent-runtime` 的设计目标是：
 
-- 以 `.ai-agent` 作为**唯一项目 AI Runtime / 知识根**
+- 以 `.aafe/runtime` 作为**唯一项目 AI Runtime / 知识根**
 - 通过编辑器 adapter（`.cursor` / `.codebuddy` / ...）把 Agent 引导进 AAFE pipeline
-- 项目特有知识（架构地图、组件/Hooks/API 约定）沉淀在 `.ai-agent/project-skills/`
+- 项目特有知识（架构地图、组件/Hooks/API 约定）沉淀在 `.aafe/runtime/project-skills/`
 
 在 `bklog/web` 落地后，实际出现了两类入口：
 
 | 层级 | 路径 | 职责 |
 |------|------|------|
-| AAFE Runtime（包生成） | `.ai-agent/runtime/`、`.ai-agent/pipelines/`、`.ai-agent/skills/` | 架构流水线、门禁、通用技能 |
-| Project Knowledge（项目维护） | `.ai-agent/project.md`、`.ai-agent/project-skills/` | 业务地图、域知识、自更新协议 |
+| AAFE Runtime（包生成） | `.aafe/runtime/runtime/`、`.aafe/runtime/pipelines/`、`.aafe/runtime/skills/` | 架构流水线、门禁、通用技能 |
+| Project Knowledge（项目维护） | `.aafe/runtime/project.md`、`.aafe/runtime/project-skills/` | 业务地图、域知识、自更新协议 |
 | Editor Adapter（包生成） | `.cursor/`、`.codebuddy/` | 编辑器可发现入口，应只做薄指针 |
 
 项目侧已经按“索引 + 按需读取”写了：
 
 - `.cursor/skills/ENTRY.md`
 - `.codebuddy/skills/ENTRY.md`
-- `.ai-agent/project.md` 的 How to Use Project Skills
+- `.aafe/runtime/project.md` 的 How to Use Project Skills
 
 但在真实 Cursor 对话中，这些 **project-skills 不会自动命中**。
 
@@ -49,7 +49,7 @@ Cursor 只会把符合以下结构的 Skill 注入 `agent_skills`：
 
 ```text
 .cursor/skills/ENTRY.md                    # 仅有索引，不是 SKILL.md 目录
-.ai-agent/project-skills/*/SKILL.md      # 真正知识，但不在 Cursor 扫描路径
+.aafe/runtime/project-skills/*/SKILL.md      # 真正知识，但不在 Cursor 扫描路径
 ```
 
 因此对话里自动出现的只有 Cursor 内置 skills，**没有任何 bklog project-skill**。
@@ -83,7 +83,7 @@ Cursor 只会把符合以下结构的 Skill 注入 `agent_skills`：
 ### 1.3 约束条件（必须同时满足）
 
 1. **多编辑器兼容**：Cursor / CodeBuddy / Claude / Codex / VS Code 等共用知识源  
-2. **单一知识源**：知识只在 `.ai-agent`，编辑器目录禁止复制业务知识  
+2. **单一知识源**：知识只在 `.aafe/runtime`，编辑器目录禁止复制业务知识  
 3. **可被 `aafe update/sync` 刷新**：引导层由包生成；项目知识由项目维护且不被覆盖  
 4. **最少读取**：先索引，再按域加载，禁止一次读完所有 skills  
 
@@ -112,10 +112,10 @@ Cursor 只会把符合以下结构的 Skill 注入 `agent_skills`：
 ```text
 对话开始
   -> Editor always-on / instruction（包生成）
-  -> 读 .ai-agent/skill-index.md（包生成协议）
-  -> 读 .ai-agent/project.md（若存在，项目维护）
-  -> 按任务域读 .ai-agent/project-skills/<domain>/SKILL.md（项目维护）
-  -> 非平凡任务再进入 .ai-agent/runtime/* pipeline（包生成）
+  -> 读 .aafe/runtime/skill-index.md（包生成协议）
+  -> 读 .aafe/runtime/project.md（若存在，项目维护）
+  -> 按任务域读 .aafe/runtime/project-skills/<domain>/SKILL.md（项目维护）
+  -> 非平凡任务再进入 .aafe/runtime/runtime/* pipeline（包生成）
 ```
 
 ### 3.2 两层机制对比
@@ -123,14 +123,14 @@ Cursor 只会把符合以下结构的 Skill 注入 `agent_skills`：
 | 机制 | 谁负责 | 多编辑器 | 自动命中 | 是否采用 |
 |------|--------|----------|----------|----------|
 | 原生 Skill 发现（`.cursor/skills/*/SKILL.md`） | 各编辑器各自扫描 | 差（路径/语义不一致） | 强（单编辑器） | 不作为主方案 |
-| 索引按需加载（always-on → index → Read） | AAFE adapter + `.ai-agent` | 好 | 依赖引导层 | **主方案** |
+| 索引按需加载（always-on → index → Read） | AAFE adapter + `.aafe/runtime` | 好 | 依赖引导层 | **主方案** |
 
 可选增强：仅在 Cursor 增加 **1 个** router skill（指向 index），不要挂 8 份知识副本。
 
 ### 3.3 目标目录结构
 
 ```text
-.ai-agent/
+.aafe/runtime/
   skill-index.md                 # [包生成] 通用索引协议
   project.md                     # [项目维护] 项目知识入口
   project-skills/*/SKILL.md      # [项目维护] 域知识
@@ -156,19 +156,19 @@ Cursor 只会把符合以下结构的 Skill 注入 `agent_skills`：
 建议版本：`0.1.6` → `0.1.7`  
 主要改动文件：`src/cli/bootstrap.js`、`src/cli/doctor.js`、必要时 `README.md`
 
-### 4.1 新增 `.ai-agent/skill-index.md`
+### 4.1 新增 `.aafe/runtime/skill-index.md`
 
 由 `runtimeFiles()` / bootstrap 生成，约定：
 
 ```text
 Default（每次任务开始）:
-  1) .ai-agent/skill-index.md（本文件）
-  2) .ai-agent/project.md（若存在）
+  1) .aafe/runtime/skill-index.md（本文件）
+  2) .aafe/runtime/project.md（若存在）
   3) architecture / self-update 类 project-skills（若存在）
 
 On-demand（按任务域）:
-  仅读取命中的 .ai-agent/project-skills/<domain>/SKILL.md
-  复杂任务再读 .ai-agent/runtime/* 与 pipelines
+  仅读取命中的 .aafe/runtime/project-skills/<domain>/SKILL.md
+  复杂任务再读 .aafe/runtime/runtime/* 与 pipelines
 
 Forbidden:
   不把知识复制进 .cursor / .codebuddy / 其他编辑器目录
@@ -189,17 +189,17 @@ Forbidden:
 | 编辑器 | 生成物 | 行为 |
 |--------|--------|------|
 | Cursor | `.cursor/rules/aafe-skill-router.mdc`（`alwaysApply: true`） | 强制先走索引 |
-| Cursor | `.cursor/skills/ENTRY.md` | 薄指针到 `.ai-agent/skill-index.md` |
+| Cursor | `.cursor/skills/ENTRY.md` | 薄指针到 `.aafe/runtime/skill-index.md` |
 | Cursor | 保留 `aafe-architecture-runtime.mdc` | 只管 pipeline/gates |
 | CodeBuddy | `.codebuddy/aafe.md` 增加 Skill Router 段 | 与 Cursor 同文案 |
 | Claude / Codex / Trace / Windsurf / VS Code | `genericEditorRules()` 增加同一段 | 多编辑器一致 |
 
 **统一 Skill Router 指令（所有编辑器共用）：**
 
-1. 先读 `.ai-agent/skill-index.md`  
-2. 若存在 `.ai-agent/project.md`，再读它  
-3. 仅当任务命中对应域时，再读 `.ai-agent/project-skills/<domain>/SKILL.md`  
-4. 非平凡任务才进入 `.ai-agent/runtime/*` pipeline  
+1. 先读 `.aafe/runtime/skill-index.md`  
+2. 若存在 `.aafe/runtime/project.md`，再读它  
+3. 仅当任务命中对应域时，再读 `.aafe/runtime/project-skills/<domain>/SKILL.md`  
+4. 非平凡任务才进入 `.aafe/runtime/runtime/*` pipeline  
 5. 编辑器目录只作指针，禁止复制或改写项目知识  
 
 ### 4.3 瘦身 `sessionStart` hook
@@ -210,23 +210,23 @@ Forbidden:
 
 ```text
 <AAFE_SKILL_ROUTER>
-1. Read .ai-agent/skill-index.md
-2. Read .ai-agent/project.md if present
-3. Load matching .ai-agent/project-skills/*/SKILL.md on demand
-4. For non-trivial tasks, follow .ai-agent/runtime/*
+1. Read .aafe/runtime/skill-index.md
+2. Read .aafe/runtime/project.md if present
+3. Load matching .aafe/runtime/project-skills/*/SKILL.md on demand
+4. For non-trivial tasks, follow .aafe/runtime/runtime/*
 </AAFE_SKILL_ROUTER>
 ```
 
 完整 `engine/router/gates` 仍由 always-on rule **按需 Read**，不要在 hook 里灌全文。
 
-### 4.4 `.aafe.config.json` 增加配置
+### 4.4 `.aafe/config.json` 增加配置
 
 ```json
 "projectKnowledge": {
   "enabled": true,
-  "entry": ".ai-agent/project.md",
-  "skillsPath": ".ai-agent/project-skills",
-  "index": ".ai-agent/skill-index.md",
+  "entry": ".aafe/runtime/project.md",
+  "skillsPath": ".aafe/runtime/project-skills",
+  "index": ".aafe/runtime/skill-index.md",
   "loadMode": "index-on-demand",
   "editorPointersOnly": true
 }
@@ -237,7 +237,7 @@ Forbidden:
 | 路径 | 策略 |
 |------|------|
 | 编辑器适配层、`skill-index.md`、runtime/pipelines | 覆盖刷新 |
-| `project.md`、`project-skills/**`、项目 `.ai-agent/rules/**` | 保留 |
+| `project.md`、`project-skills/**`、项目 `.aafe/runtime/rules/**` | 保留 |
 | `memory/**` | 保留（已有 `preserveMemory`） |
 
 ### 4.5 `doctor` 增加检查项
@@ -272,9 +272,9 @@ npm run aafe:doctor
 
 项目特有补强（包不会生成，需项目维护）：
 
-1. 对齐 `.ai-agent/project.md` 的 Quick Map / How to Use 与 `skill-index.md`  
+1. 对齐 `.aafe/runtime/project.md` 的 Quick Map / How to Use 与 `skill-index.md`  
 2. 为各 `project-skills/*/SKILL.md` 的 `description` 补充 **WHEN** 触发词（便于选域）  
-3. 保留现有 `.ai-agent/rules/*`（workspace-boundary、retrieve-v2-ui、knowledge-self-update）  
+3. 保留现有 `.aafe/runtime/rules/*`（workspace-boundary、retrieve-v2-ui、knowledge-self-update）  
 4. 确认 `.cursor` / `.codebuddy` 仅有指针，无知识副本  
 
 ### 5.1 description 补强示例
@@ -294,7 +294,7 @@ description: BKLog Web 组件地图（src/components、src/global、注册点）
 
 新开编辑器对话后，应观察到：
 
-1. Agent 先读 `.ai-agent/skill-index.md` 和/或 `project.md`  
+1. Agent 先读 `.aafe/runtime/skill-index.md` 和/或 `project.md`  
 2. 组件任务会继续读 `bklog-components`（或对应域 skill），而不是只读 AAFE pipeline  
 3. Hooks / API 任务同理按域加载  
 4. 非平凡架构任务才会进入 `runtime/pipelines`  
@@ -342,7 +342,7 @@ description: BKLog Web 组件地图（src/components、src/global、注册点）
 
 当前“每次对话不自动命中 project-skills”的根因是：
 
-> **知识放对了（`.ai-agent`），索引也写了（`ENTRY.md`），但编辑器引导层没有强制启动索引路由。**
+> **知识放对了（`.aafe/runtime`），索引也写了（`ENTRY.md`），但编辑器引导层没有强制启动索引路由。**
 
 最佳优化不是把知识复制进各编辑器，而是：
 

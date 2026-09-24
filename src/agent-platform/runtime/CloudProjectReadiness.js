@@ -30,7 +30,7 @@ const execFileAsync = promisify(execFile);
  * Rules/Skills. It intentionally does not load or flatten their contents.
  */
 export async function inspectCloudProjectReadiness(root = process.cwd(), options = {}) {
-  const config = options.projectConfig ?? await readJson(path.join(root, '.aafe.config.json')) ?? {};
+  const config = options.projectConfig ?? await readJson(path.join(root, '.aafe/config.json')) ?? {};
   const layout = resolveLayout(root, config);
   const required = [
     layout.config,
@@ -117,10 +117,10 @@ function resolveLayout(root, config) {
     : root;
   const moduleName = workspace.moduleName;
   const modulePrefix = layered ? normalize(workspace.moduleRelativePath) : '';
-  const agentPrefix = layered ? `${modulePrefix}/.ai-agent` : '.ai-agent';
+  const agentPrefix = layered ? `${modulePrefix}/.aafe/runtime` : '.aafe/runtime';
   return {
     gitRoot: workspaceRoot,
-    config: layered ? `${modulePrefix}/.aafe.config.json` : '.aafe.config.json',
+    config: layered ? `${modulePrefix}/.aafe/config.json` : '.aafe/config.json',
     agentPrefix,
     skillIndex: `${agentPrefix}/skill-index.md`,
     projectEntry: `${agentPrefix}/project.md`,

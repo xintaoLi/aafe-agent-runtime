@@ -16,20 +16,21 @@ const port = reserve.address().port;
 await new Promise((resolve) => reserve.close(resolve));
 const url = `http://127.0.0.1:${port}`;
 try {
-  await writeFile(path.join(root, '.aafe.config.json'), JSON.stringify({ e2e: { baseUrl: 'https://remote.example.com' } }));
+  await mkdir(path.join(root, '.aafe'), { recursive: true });
+  await writeFile(path.join(root, '.aafe/config.json'), JSON.stringify({ e2e: { baseUrl: 'https://remote.example.com' } }));
   await writeFile(path.join(root, 'local.settings.e2e.js'), 'existing custom settings');
   assert.equal((await initializeE2eDev(root)).created.length, 2);
   assert.equal((await initializeE2eDev(root)).created.length, 0);
   assert.equal(await readFile(path.join(root, 'local.settings.e2e.js'), 'utf8'), 'existing custom settings');
-  const project = JSON.parse(await readFile(path.join(root, '.aafe.config.json'), 'utf8'));
+  const project = JSON.parse(await readFile(path.join(root, '.aafe/config.json'), 'utf8'));
   assert.equal(project.e2e.devServer.enabled, false);
   project.e2e.devServer = { ...project.e2e.devServer, enabled: true, url, proxyTarget: 'https://backend.example.com',
     command: [process.execPath, '-e', `require('http').createServer((q,s)=>s.end('ready')).listen(process.env.AAFE_E2E_PORT, '127.0.0.1')`],
     timeoutMs: 2000 };
   project.e2e.auth = { mode: 'none' };
-  await writeFile(path.join(root, '.aafe.config.json'), JSON.stringify(project));
+  await writeFile(path.join(root, '.aafe/config.json'), JSON.stringify(project));
   await initializeE2eDev(root);
-  assert.deepEqual(JSON.parse(await readFile(path.join(root, '.aafe.config.json'), 'utf8')), project);
+  assert.deepEqual(JSON.parse(await readFile(path.join(root, '.aafe/config.json'), 'utf8')), project);
   const settings = createRequire(import.meta.url)(path.join(root, 'local.settings.e2e.aafe.cjs'));
   assert.equal(settings.port, port);
   assert.equal(settings.proxy[0].secure, true);

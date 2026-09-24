@@ -151,7 +151,7 @@ export class AgentRegistry {
 }
 
 /**
- * Build a registry from a resolved `.aafe.agents.json` agents block.
+ * Build a registry from a resolved `.aafe/agents.json` agents block.
  */
 export function createRegistryFromConfig(agentsConfig = {}, { ideAgent = null } = {}) {
   const registry = new AgentRegistry({ ideAgent });

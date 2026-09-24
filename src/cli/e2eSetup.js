@@ -19,7 +19,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { detectProject } from './detect.js';
 import { DEFAULT_E2E_CONFIG, loadE2eConfig, readProjectConfig, NEED_BASE_URL_PROMPT } from '../testing/e2e/config.js';
@@ -79,7 +79,8 @@ export async function installPlaywrightDeps(root, {
 export async function patchE2eConfig(root, patch = {}) {
   const config = await readProjectConfig(root);
   config.e2e = { ...DEFAULT_E2E_CONFIG, ...(config.e2e ?? {}), ...patch };
-  await writeFile(path.join(root, '.aafe.config.json'), `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+  await mkdir(path.join(root, '.aafe'), { recursive: true });
+  await writeFile(path.join(root, '.aafe/config.json'), `${JSON.stringify(config, null, 2)}\n`, 'utf8');
   return config.e2e;
 }
 

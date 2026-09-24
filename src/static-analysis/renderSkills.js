@@ -23,7 +23,7 @@
  */
 
 export function renderArchitectureOnDemandSkill(report) {
-  const output = report.docsOut ?? report.output ?? '.aafe';
+  const output = report.docsOut ?? report.output ?? '.aafe/analyze';
   return `# Skill: Architecture On-Demand
 
 Generated: ${report.generatedAt}
@@ -49,13 +49,13 @@ ${(report.modules ?? []).slice(0, 40).map((mod) => `- \`${mod.id}\` (${mod.fileC
 
 ## Related
 
-- Locator: \`.ai-agent/skills/project-architecture-locator.md\`
-- Dataflow: \`.ai-agent/skills/dataflow-on-demand.md\`
+- Locator: \`.aafe/runtime/skills/project-architecture-locator.md\`
+- Dataflow: \`.aafe/runtime/skills/dataflow-on-demand.md\`
 `;
 }
 
 export function renderDataflowOnDemandSkill(report) {
-  const output = report.docsOut ?? report.output ?? '.aafe';
+  const output = report.docsOut ?? report.output ?? '.aafe/analyze';
   return `# Skill: Dataflow On-Demand
 
 Generated: ${report.generatedAt}
@@ -80,12 +80,12 @@ ${(report.modules ?? []).slice(0, 40).map((mod) => `- \`${mod.id}\``).join('\n')
 
 ## Related
 
-- Architecture: \`.ai-agent/skills/architecture-on-demand.md\`
+- Architecture: \`.aafe/runtime/skills/architecture-on-demand.md\`
 `;
 }
 
 export function renderDeepLocatorAppendix(report) {
-  const output = report.docsOut ?? report.output ?? '.aafe';
+  const output = report.docsOut ?? report.output ?? '.aafe/analyze';
   return `
 ## Deep analysis (on-demand)
 

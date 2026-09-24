@@ -49,7 +49,7 @@ export class AnalysisCache {
    * @param {string} [options.extractorVersion]
    * @param {boolean} [options.enabled]
    */
-  constructor({ root, output = '.aafe', extractorVersion = '1', enabled = true } = {}) {
+  constructor({ root, output = '.aafe/analyze', extractorVersion = '1', enabled = true } = {}) {
     this.file = path.join(root, output, CACHE_FILE);
     this.extractorVersion = String(extractorVersion);
     this.enabled = enabled !== false;

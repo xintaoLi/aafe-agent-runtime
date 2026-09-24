@@ -31,7 +31,7 @@ const ARTIFACT_FILES = Object.freeze({
 });
 
 export class OpenSpecAdapter {
-  constructor({ root = process.cwd(), openspecRoot = 'openspec' } = {}) {
+  constructor({ root = process.cwd(), openspecRoot = '.aafe/sdd' } = {}) {
     this.root = path.resolve(root);
     this.openspecRoot = resolveWithin(this.root, openspecRoot);
     this.changesDir = path.join(this.openspecRoot, 'changes');
@@ -374,7 +374,7 @@ function validateCapability(value) {
 }
 
 function resolveWithin(root, value) {
-  const resolved = path.resolve(root, String(value ?? 'openspec'));
+  const resolved = path.resolve(root, String(value ?? '.aafe/sdd'));
   if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`)) {
     throw new Error(`openspec-root-outside-project:${value}`);
   }

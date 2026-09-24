@@ -18,7 +18,7 @@
  * IN THE SOFTWARE.
  */
 
-export function sddRuntimePaths(prefix = '.ai-agent') {
+export function sddRuntimePaths(prefix = '.aafe/runtime') {
   return [
     `${prefix}/sdd/SKILL.md`,
     `${prefix}/sdd/rules/sdd-gate.md`,
@@ -27,7 +27,7 @@ export function sddRuntimePaths(prefix = '.ai-agent') {
   ];
 }
 
-export function sddRuntimeFiles(prefix = '.ai-agent') {
+export function sddRuntimeFiles(prefix = '.aafe/runtime') {
   const [skill, gate, workflow, artifacts] = sddRuntimePaths(prefix);
   return {
     [skill]: sddSkill(),
@@ -37,7 +37,7 @@ export function sddRuntimeFiles(prefix = '.ai-agent') {
   };
 }
 
-export function sddPointerRuleMdc({ agentPrefix = '.ai-agent' } = {}) {
+export function sddPointerRuleMdc({ agentPrefix = '.aafe/runtime' } = {}) {
   return `---
 description: AAFE SDD / OpenSpec opt-in gate pointer
 alwaysApply: true
@@ -48,7 +48,7 @@ alwaysApply: true
 Source of truth: \`${agentPrefix}/sdd/SKILL.md\`.
 
 SDD is part of the feature workflow and is enabled by default. When
-\`.aafe.config.json → sdd.enabled\` is not false, load this pack from \`${agentPrefix}/sdd/SKILL.md\`.
+\`.aafe/config.json → sdd.enabled\` is not false, load this pack from \`${agentPrefix}/sdd/SKILL.md\`.
 An explicit \`aafe sdd\` command also activates it. \`sdd.enabled: false\` is the project opt-out.
 `;
 }
@@ -109,7 +109,7 @@ function sddArtifactsRule() {
 - \`design.md\`: technical approach and decisions, not observable requirements.
 - \`tasks.md\`: concrete checkbox implementation tasks.
 - Traceability and revisions are task-private runtime data under \`.aafe/tasks/<taskId>/sdd/\`.
-- Current specs live in \`openspec/specs/\`; active changes live in \`openspec/changes/\`.
+- Current specs live in \`.aafe/sdd/specs/\`; active changes live in \`.aafe/sdd/changes/\`.
 
 Specs contain behavior. Implementation details belong in design and tasks.
 `;

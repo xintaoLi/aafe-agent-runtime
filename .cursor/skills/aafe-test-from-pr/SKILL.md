@@ -5,7 +5,7 @@ description: 用户说「分析此PR <PR URL>影响并生成测试用例」「�
 
 # AAFE Test from PR (Cursor)
 
-Source of truth: `.ai-agent/skills/aafe-test-from-pr.md`.
+Source of truth: `.aafe/runtime/skills/aafe-test-from-pr.md`.
 
 1. Extract the PR/MR URL.
 2. Run `aafe test --pr=<url>` (`node_modules/.bin/aafe` when not on PATH).

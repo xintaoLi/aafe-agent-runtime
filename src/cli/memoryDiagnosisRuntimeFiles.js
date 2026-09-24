@@ -12,11 +12,11 @@ const RULES = [
   ['memory-verification', 'Memory Verification Rules', 'Every diagnosis must define a reproducible measurement and post-fix verification.']
 ];
 
-export function memoryDiagnosisRuntimePaths(agentPrefix = '.ai-agent') {
+export function memoryDiagnosisRuntimePaths(agentPrefix = '.aafe/runtime') {
   return Object.keys(memoryDiagnosisRuntimeFiles(agentPrefix));
 }
 
-export function memoryDiagnosisRuntimeFiles(agentPrefix = '.ai-agent') {
+export function memoryDiagnosisRuntimeFiles(agentPrefix = '.aafe/runtime') {
   const base = `${agentPrefix}/frontend-memory`;
   const files = {
     [`${base}/SKILL.md`]: `# Frontend Memory Diagnosis\n\nConditional capability pack. **Do not load this pack by default.**\n\n\`Problem Router → Memory OOM Gate → Classification → selective rules → default/custom agent → verification\`\n\nRead \`rules/memory-gate.md\` first. A disabled gate means no memory scan, no heap analysis, and no memory subagent.\n`,

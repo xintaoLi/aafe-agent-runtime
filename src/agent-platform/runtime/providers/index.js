@@ -33,7 +33,7 @@ export { LocalAgentProvider, HttpAgentProvider, CliAgentProvider, IdeAgentProvid
  * @param {object} options
  * @param {Record<string, { run: Function }>} options.implementations Builtin local agents.
  * @param {string} [options.cwd]
- * @param {object} [options.developer] `.aafe.agents.json` developer block.
+ * @param {object} [options.developer] `.aafe/agents.json` developer block.
  * @returns {Record<string, import('./AgentProvider.js').AgentProvider>}
  */
 export function createDefaultProviders({ implementations = {}, cwd = process.cwd(), developer = {} } = {}) {

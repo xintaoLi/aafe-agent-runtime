@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { resolveAgentModeConfig } from '../cli/agentMode.js';
 
 export async function loadBridgeConfig(root, overrides = {}) {
-  const project = await readJson(path.join(root, '.aafe.config.json'));
+  const project = await readJson(path.join(root, '.aafe/config.json'));
   const raw = project.bridge && typeof project.bridge === 'object' ? project.bridge : {};
   const provider = normalizeProvider(overrides.provider ?? raw.provider ?? project.agent?.provider);
   const allowedProviders = normalizeProviders(overrides.allowedProviders ?? raw.providers ?? raw.allowedProviders, provider);

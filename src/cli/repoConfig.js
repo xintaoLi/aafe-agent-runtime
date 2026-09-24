@@ -54,7 +54,7 @@ export function normalizeRepoStringList(value) {
 }
 
 /**
- * Root `.aafe.config.json` → `repo` (代码仓库配置).
+ * Root `.aafe/config.json` → `repo` (代码仓库配置).
  * Legacy `e2e.githubAccessToken` / `e2e.gongfengAccessToken` are still read.
  */
 export function resolveRepoConfig(projectConfig = {}, overrides = {}) {
@@ -126,8 +126,8 @@ export function buildGongfengMrMeta(meta = {}) {
   };
 }
 
-export function repoPrApplySkillSection(agentPrefix = '.ai-agent') {
-  const prefix = String(agentPrefix ?? '.ai-agent').replace(/\/+$/, '') || '.ai-agent';
+export function repoPrApplySkillSection(agentPrefix = '.aafe/runtime') {
+  const prefix = String(agentPrefix ?? '.aafe/runtime').replace(/\/+$/, '') || '.aafe/runtime';
   return `创建 / 拉取 / PR / MR 前 Read \`${prefix}/skills/repo-submit.md\`。
 
 先判定 \`GITHUB_TOKEN\` / \`GH_TOKEN\`，再判定 \`repo.githubAccessToken\`（支持 \`\${ENV}\` 展开）。解析到 Token 时，GitHub 操作必须临时注入 \`GITHUB_TOKEN\` 环境变量，并优先用 Token API（\`aafe repo pr\`），**不依赖项目内是否安装 \`gh\`**。未配置 Token 或 Token API 失败时，先提示降级原因，再允许 \`gh pr create\`；降级时仍沿用临时注入的 Token 环境。

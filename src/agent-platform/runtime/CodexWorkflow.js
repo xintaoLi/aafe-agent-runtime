@@ -47,7 +47,7 @@ export async function resolveCodexWorkflow(task, context, lease, { enabled = tru
   const policyDirs = task.workspace?.cwd ? [path.resolve(task.workspace.cwd)] : workspaceConfigDirs(task, lease);
   for (const dir of policyDirs) {
     try {
-      config = JSON.parse(await readFile(path.join(dir, '.aafe.config.json'), 'utf8'));
+      config = JSON.parse(await readFile(path.join(dir, '.aafe/config.json'), 'utf8'));
       configRoot = dir;
       break;
     } catch (error) {
@@ -58,7 +58,7 @@ export async function resolveCodexWorkflow(task, context, lease, { enabled = tru
   const dirs = [...new Set([configRoot, ...policyDirs].filter(Boolean))];
   let skillRoot = null;
   for (const dir of dirs) {
-    try { await access(path.join(dir, '.ai-agent/skills/workflow-mode.md')); skillRoot = path.join(dir, '.ai-agent'); break; }
+    try { await access(path.join(dir, '.aafe/runtime/skills/workflow-mode.md')); skillRoot = path.join(dir, '.aafe/runtime'); break; }
     catch { /* try the next explicit task root, never an unrelated bot project's rules */ }
   }
   const documents = [];

@@ -119,7 +119,7 @@ export async function analyzeProjectArchitecture(root, options = {}) {
     quiet: true,
     dryRun: options.dryRun ?? true
   });
-  // Knowledge consumers need architectureSources from project .docs — keep lightweight scan
+  // Knowledge consumers need architectureSources from project .aafe/docs — keep lightweight scan
   const packageInfo = await readPackageInfo(root);
   const context = createAnalyzeContext({
     root,
@@ -133,7 +133,7 @@ export async function analyzeProjectArchitecture(root, options = {}) {
   const orchestrator = new AnalyzeOrchestrator({ onPhase: () => {} });
   const resultContext = await orchestrator.run(context);
   const report = toCompatReport(resultContext, packageInfo);
-  report.architectureSources = await findArchitectureSources(root, options.architectureDocs ?? config.architectureDocs ?? '.docs');
+  report.architectureSources = await findArchitectureSources(root, options.architectureDocs ?? config.architectureDocs ?? '.aafe/docs');
   report.components = [];
   report.designDocs = [];
   report.modules = (resultContext.architecture?.modules ?? []).map((mod) => ({
@@ -182,10 +182,10 @@ function toCompatReport(context, packageInfo) {
     outputs: {
       output,
       docsOut: output,
-      skill: '.ai-agent/skills/project-architecture-locator.md',
-      architectureOnDemand: '.ai-agent/skills/architecture-on-demand.md',
-      dataflowOnDemand: '.ai-agent/skills/dataflow-on-demand.md',
-      memory: '.aafe-memory/project-architecture.md'
+      skill: '.aafe/runtime/skills/project-architecture-locator.md',
+      architectureOnDemand: '.aafe/runtime/skills/architecture-on-demand.md',
+      dataflowOnDemand: '.aafe/runtime/skills/dataflow-on-demand.md',
+      memory: '.aafe/memory/project-architecture.md'
     },
     packageInfo
   };
@@ -193,7 +193,7 @@ function toCompatReport(context, packageInfo) {
 
 async function writeAgentSkillPointers(root, context) {
   const output = context.config.output;
-  const skillsOut = context.config.skillsOut ?? '.ai-agent/skills';
+  const skillsOut = context.config.skillsOut ?? '.aafe/runtime/skills';
   const generatedAt = new Date().toISOString();
   const modules = (context.architecture?.modules ?? []).map((mod) => ({
     id: mod.name,
@@ -251,14 +251,14 @@ ${(context.moduleAnalysis?.bundles ?? modules).slice(0, 40).map((mod) => {
     projectName: context.project.name,
     docsOut: output,
     modules
-  }).replaceAll('.ai-agent/.docs', output);
+  }).replaceAll('.aafe/docs', output);
 
   const dataflowSkill = renderDataflowOnDemandSkill({
     generatedAt,
     projectName: context.project.name,
     docsOut: output,
     modules
-  }).replaceAll('.ai-agent/.docs', output);
+  }).replaceAll('.aafe/docs', output);
 
   const memory = `# Project Architecture Index
 
@@ -337,7 +337,7 @@ function parseAnalyzeCliOptions(args) {
   return options;
 }
 
-async function findArchitectureSources(root, configured = '.docs') {
+async function findArchitectureSources(root, configured = '.aafe/docs') {
   const directory = path.isAbsolute(configured) ? configured : path.join(root, configured);
   const sources = [];
   async function walk(current) {
@@ -373,7 +373,7 @@ async function findArchitectureSources(root, configured = '.docs') {
 
 async function readProjectConfig(root) {
   try {
-    return JSON.parse(await readFile(path.join(root, '.aafe.config.json'), 'utf8'));
+    return JSON.parse(await readFile(path.join(root, '.aafe/config.json'), 'utf8'));
   } catch {
     return {};
   }

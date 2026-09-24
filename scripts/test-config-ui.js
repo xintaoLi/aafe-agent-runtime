@@ -19,7 +19,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -37,7 +37,7 @@ assert.equal(parseConfigUiArgs(['--port=4400']).port, 4400);
 
 const existing = {
   analyze: { output: '.aafe' },
-  sdd: { enabled: true, root: 'openspec', schema: 'spec-driven', approvalRequired: true },
+  sdd: { enabled: true, root: '.aafe/sdd', schema: 'spec-driven', approvalRequired: true },
   mode: { workflow: 'ask' },
   submit: { cli: 'git' },
   agent: {
@@ -106,7 +106,8 @@ assert.equal(form.mcp.servers[0].name, 'tapd');
 assert.equal(form.mcp.servers[0].args, '-y tapd-mcp');
 
 const tmp = await mkdtemp(path.join(os.tmpdir(), 'aafe-config-ui-'));
-await writeFile(path.join(tmp, '.aafe.config.json'), JSON.stringify({
+await mkdir(path.join(tmp, '.aafe'), { recursive: true });
+await writeFile(path.join(tmp, '.aafe/config.json'), JSON.stringify({
   analyze: { output: '.keep' },
   agent: { enabled: false }
 }, null, 2));
@@ -154,7 +155,7 @@ assert.equal(saved.status, 'saved');
 assert.equal(saved.form.agent.enabled, true);
 assert.equal(saved.form.mcp.servers[0].url, 'https://mcp.example/docs');
 
-const written = JSON.parse(await readFile(path.join(tmp, '.aafe.config.json'), 'utf8'));
+const written = JSON.parse(await readFile(path.join(tmp, '.aafe/config.json'), 'utf8'));
 assert.equal(written.analyze.output, '.keep');
 assert.equal(written.agent.enabled, true);
 assert.equal(written.agent.mcp.servers.docs.type, 'http');

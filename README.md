@@ -82,7 +82,7 @@ SDD 默认启用并融合进 feature pipeline；DDD 与设计模式知识包始�
 
 ## 从 0.1.x 升级到 0.2.0
 
-线上已发布的最新版本是 `0.1.22`，`0.2.0` 是一次包含破坏性变更的升级。**升级 npm 包之后必须执行** `aafe update`：`.ai-agent/` 下的 Pipeline 和 Gate 是随包生成、留在项目里的文件，光升级包不会刷新它们。
+线上已发布的最新版本是 `0.1.22`，`0.2.0` 是一次包含破坏性变更的升级。**升级 npm 包之后必须执行** `aafe update`：`.aafe/runtime/` 下的 Pipeline 和 Gate 是随包生成、留在项目里的文件，光升级包不会刷新它们。
 
 ### 一条命令完成迁移
 
@@ -107,7 +107,7 @@ npx aafe doctor
 npx aafe update --dry-run
 ```
 
-`aafe update` 会刷新生成物，并保留项目自有知识：`.ai-agent/project.md`、`.ai-agent/project-skills/**`、`.ai-agent/rules/**`、`.aafe-memory/**`（由 `memory.path` 指定）。
+`aafe update` 会刷新生成物，并保留项目自有知识：`.aafe/runtime/project.md`、`.aafe/runtime/project-skills/**`、`.aafe/runtime/rules/**`、`.aafe/memory/**`（由 `memory.path` 指定）。
 
 ### 破坏性变更清单
 
@@ -121,7 +121,7 @@ npx aafe update --dry-run
 | `architecture_gate` 不再要求 `pattern_selection`  | 自定义 `gates.yaml`       | 见「自定义 Pipeline / Gate」                       |
 | `analyzeDDD` 变为 async                         | 直接调用 API 的代码           | 加 `await`                                    |
 | `analyzePatternFit` 不再返回 `recommendation`     | 直接调用 API 的代码           | 改读 `composition.patterns`                    |
-| `.aafe.config.json` 的 `analyze.llm.agents` 废弃 | Agent 接线配置             | 迁到 `.aafe.agents.json`                       |
+| `.aafe/config.json` 的 `analyze.llm.agents` 废弃 | Agent 接线配置             | 迁到 `.aafe/agents.json`                       |
 
 
 
@@ -164,13 +164,13 @@ $ aafe ddd gate "用 DDD 重构订单模块"
 
 1. 重写 `feature.yaml`，移除无条件的 DDD 与模式步骤；
 2. 写入新的 `domain-feature.yaml`（Gate → Scope → Discovery → Strategic → Tactical → Architecture → Validation）和 `pattern-feature.yaml`（Gate → Discovery → Selection → Composition → Audit → Validation）；
-3. 生成 `.ai-agent/ddd/`（39 个文件）与 `.ai-agent/frontend-engineering/`（61 个文件）两棵知识树，并写入 `aafe-ddd-gate.mdc`、`aafe-pattern-gate.mdc` 两条编辑器指针规则。
+3. 生成 `.aafe/runtime/ddd/`（39 个文件）与 `.aafe/runtime/frontend-engineering/`（61 个文件）两棵知识树，并写入 `aafe-ddd-gate.mdc`、`aafe-pattern-gate.mdc` 两条编辑器指针规则。
 
 
 
 ### 自动迁移历史文件与配置
 
-`.ai-agent/`、`.aafe.config.json` 和 `.aafe.agents.json` 都在你的仓库里，升级 npm 包搬不动它们；只重新生成也不够，因为新版本只会写自己知道的路径，不会去动一个它已经不认识的旧文件。所以 `aafe init` / `aafe update` / `aafe sync` 都会在写完新布局之后自动跑一遍迁移。
+AAFE 现在只使用一个项目级 `.aafe/` 目录。旧版的 `.ai-agent/`、`.aafe-memory/`、`.docs/`、`openspec/`、`.aafe.config.json` 和 `.aafe.agents.json` 会在 `aafe init` / `aafe update` / `aafe sync` 写入新布局前自动合并到 `.aafe/`，刷新生成物后再执行一次细粒度迁移。
 
 也可以单独执行：
 
@@ -179,30 +179,35 @@ npx aafe migrate --dry-run    # 只看会改什么
 npx aafe migrate
 ```
 
-当前包含四项：
+当前主要包含以下迁移：
 
 
 | 迁移                           | 从                                             | 到                                        |
 | ---------------------------- | --------------------------------------------- | ---------------------------------------- |
-| `superseded-flat-ddd-skills` | `.ai-agent/skills/` 下 5 个扁平 DDD 技能文件          | 已由 `.ai-agent/ddd/skills/` 取代，删除         |
-| `file-license-memory-jsonl`  | `.ai-agent/memory/file-license-ok.json`       | `.ai-agent/memory/file-license-ok.jsonl` |
-| `analyze-output-key`         | `.aafe.config.json → analyze.docsOut` + 旧产物目录 | `analyze.output` + 现产物目录                 |
-| `analyze-llm-agents`         | `.aafe.config.json → analyze.llm.agents`      | `.aafe.agents.json`                      |
+| `single-aafe-directory-layout` | `.ai-agent` / `.aafe-memory` / `.docs` / `openspec` / 外层配置文件 | `.aafe/runtime` / `memory` / `docs` / `sdd` / 内层配置文件 |
+| `untrack-aafe-local-state` | 历史版本已被 Git 追踪的 `.aafe/**` | 从索引移除，磁盘文件保留 |
+| `superseded-flat-ddd-skills` | `.aafe/runtime/skills/` 下 5 个扁平 DDD 技能文件          | 已由 `.aafe/runtime/ddd/skills/` 取代，删除         |
+| `file-license-memory-jsonl`  | `.aafe/runtime/memory/file-license-ok.json`       | `.aafe/runtime/memory/file-license-ok.jsonl` |
+| `analyze-output-key`         | `.aafe/config.json → analyze.docsOut` + 旧产物目录 | `analyze.output` + 现产物目录                 |
+| `analyze-llm-agents`         | `.aafe/config.json → analyze.llm.agents`      | `.aafe/agents.json`                      |
 
 
 几点值得说明：
 
+- **升级不会用“目标文件优先”静默丢弃旧内容。** 旧路径与新路径内容一致时才去重；内容不同时，旧副本完整保存在 `.aafe/migrations/single-aafe-directory-layout/conflicts/`，并登记到 `conflicts.jsonl`。项目自己的 rules、skills、E2E 适配文件不会作为生成物删除，迁移后其 `.ai-agent`、外层配置文件等引用会同步重写。
+- **`.aafe/` 整体不参与版本管理。** 迁移会写入 `.aafe/` 忽略规则；若历史版本已经追踪其中的文件，会通过 `git rm --cached` 只从索引移除，磁盘上的配置、记忆、SDD 与运行数据保持不变。
+- **生成文件采用“最新版基线 + 项目扩展”策略。** Markdown 生成文件中需要长期保留的扩展请放在 `<!-- AAFE:CUSTOM:start 名称 -->` 与 `<!-- AAFE:CUSTOM:end -->` 之间；`aafe update` 会把这些块合并到最新版。无法可靠自动判断的无标记差异不会胡乱拼接，而是将完整旧版保存到 `.aafe/migrations/generated-conflicts/`，并在 `generated-conflicts.jsonl` 标记 `manual-merge-required`。
 - **扁平 DDD 技能文件必须清掉。** 留着不只是多余——Skill Index 路由仍会读到它们，一个残留的 `ddd-discovery.md` 足以让 Agent 对一个从没要求过领域建模的需求做起限界上下文分析，正好绕开新门禁。这些文件每次 `update` 本来就会被整体覆盖，删除不会丢掉任何你该保留的东西。
 - **license 记忆是真实数据，做的是格式转换而非删除。** 旧的单体 `.json` 会被逐条转成追加式 `.jsonl`，只搬运 `ok: true` 的记录，并保留旧文件自己的 fingerprint——如果 License 模板后来变过，这些记录就应该继续判定为不匹配。重新校验一个文件很便宜，错误地信任一个过期的头部不便宜。
 - `analyze` **产物目录会合并，而不是二选一。** `analyze.docsOut` 和 `analyze.output` 同时存在时，配置值只能取其一：读取优先级本来就是 `output ?? docsOut`，而配置模板一直无条件写入 `output`，所以任何生成过的项目里 `docsOut` 其实从未生效——改用它会把分析悄悄指向一个项目可能从没用过的目录。磁盘上的产物则不同：当旧目录有产物、而 `output` 指向的目录还不存在时，产物会一并迁过去，让配置和磁盘重新对上；两个目录都有产物时不合并，因为那会把一次更旧的分析混进当前产物里且无从分辨新旧——分析产物随时可以用 `aafe analyze` 重建，此时只报告旧目录位置，由你确认后删除。指向项目外的旧路径只报告、不搬运。
 - **迁移按「磁盘现状」判断，不看版本号。** 跳过了好几个版本的项目、已经手工迁移过的项目、和完全最新的项目，跑完结果一致；重复执行是 no-op，中途失败也不需要回滚。
-- **前置条件不满足时会推迟而不是硬来。** 例如 `.ai-agent/ddd/` 尚未安装时不会删旧技能文件，`.aafe.agents.json` 尚未生成时不会去写它——否则会写出一个残缺的 agents 配置，让项目永久失去 planner 和内置 Agent。这类情况下旧内容原地保留，下次再迁移。
+- **前置条件不满足时会推迟而不是硬来。** 例如 `.aafe/runtime/ddd/` 尚未安装时不会删旧技能文件，`.aafe/agents.json` 尚未生成时不会去写它——否则会写出一个残缺的 agents 配置，让项目永久失去 planner 和内置 Agent。这类情况下旧内容原地保留，下次再迁移。
 
 
 
 ### 自定义 Pipeline / Gate
 
-如果改过 `.ai-agent/pipelines/*.yaml` 或 `.ai-agent/runtime/gates.yaml`，`aafe update` 会用新版本覆盖它们。请先备份，再把自定义步骤挪到新结构上。三处语义变化需要注意：
+如果改过 `.aafe/runtime/pipelines/*.yaml` 或 `.aafe/runtime/runtime/gates.yaml`，升级会保留旧副本并报告差异，不再无提示覆盖；确认后应把项目专属步骤迁到项目自有 skill/rule，避免长期 fork 生成模板。三处语义变化需要注意：
 
 - `architecture_gate` 的 `requires` 去掉了 `pattern_selection`。架构合理与否，和有没有用设计模式是两件事。
 - `pattern_gate` 的 `requires` 改为 `pattern_problems` / `pattern_composition` / `pattern_anti_patterns`。
@@ -224,11 +229,11 @@ npx aafe pattern gate "加个列表页"    # 期望 disabled
 
 ### 回滚
 
-`.ai-agent/` 全部纳入版本库时，回滚即：
+`.aafe/runtime/` 全部纳入版本库时，回滚即：
 
 ```bash
 npm install --save-dev @aafe/agent-runtime@0.1.22
-git checkout -- .ai-agent .aafe.config.json
+git checkout -- .aafe/runtime .aafe/config.json
 ```
 
 
@@ -246,13 +251,13 @@ git checkout -- .ai-agent .aafe.config.json
 | `aafe migrate`          | 把旧版本遗留的文件和配置迁移到当前位置；`--dry-run` 预览                                                        |
 | `aafe analyze`          | 生成项目架构定位 Skill、AST 分析产物和检索索引                                                              |
 | `aafe knowledge init`   | 初始化 Knowledge 关系视图                                                                        |
-| `aafe knowledge update` | 更新 `.docs` 下的 Knowledge 视图                                                                |
+| `aafe knowledge update` | 更新 `.aafe/docs` 下的 Knowledge 视图                                                                |
 | `aafe knowledge sync`   | `knowledge update` 的别名                                                                    |
 | `aafe knowledge search` | 在 analyze 产物里做排序检索（模块/文件/路由/组件/特性/符号）                                                     |
 | `aafe knowledge index`  | 重建并落盘检索索引                                                                                 |
 | `aafe knowledge-web`    | 生成 Knowledge Web 可视化页面；加 `--serve` 启动本地服务                                                 |
 | `aafe task-completion`  | 执行任务完成后的自动同步链路                                                                            |
-| `aafe memory`           | 管理项目 Memory（读写 `memory.path`，默认 `.aafe-memory/`）                                          |
+| `aafe memory`           | 管理项目 Memory（读写 `memory.path`，默认 `.aafe/memory/`）                                          |
 | `aafe e2e`              | 启用/关闭 Playwright E2E、安装依赖、采集登录态（产物只写配置里的目录）                                               |
 | `aafe ddd`              | DDD 门禁、范围、发现与领域模型分析                                                                       |
 | `aafe pattern`          | 设计模式门禁、问题识别、选型与组合                                                                         |
@@ -329,16 +334,16 @@ aafe doctor
 
 ## Workspace Root 与编辑器分层配置
 
-当 AAFE 安装在 **Git 仓库的子目录**（例如 monorepo 中的 `bklog/web`）时，编辑器适配器必须写入 **Workspace Root** 才能生效；`.ai-agent`、`.docs`、`.aafe.config.json` 仍保留在安装目录，避免污染仓库根目录。
+当 AAFE 安装在 **Git 仓库的子目录**（例如 monorepo 中的 `bklog/web`）时，编辑器适配器必须写入 **Workspace Root** 才能生效；`.aafe/runtime`、`.aafe/docs`、`.aafe/config.json` 仍保留在安装目录，避免污染仓库根目录。
 
 ### 适用场景
 
 ```text
 仓库 Root（Workspace Root，Cursor / CodeBuddy / Claude 等在此读取编辑器配置）
 └── bklog/web/          ← 安装目录（在此执行 aafe init / update）
-    ├── .ai-agent/      ← Runtime 知识源，保留在此
-    ├── .docs/          ← 模块文档，保留在此
-    ├── .aafe.config.json
+    ├── .aafe/runtime/      ← Runtime 知识源，保留在此
+    ├── .aafe/docs/          ← 模块文档，保留在此
+    ├── .aafe/config.json
     └── package.json
 ```
 
@@ -350,17 +355,17 @@ aafe doctor
 | 资源                                    | 位置             | 说明                                  |
 | ------------------------------------- | -------------- | ----------------------------------- |
 | `.cursor` / `.codebuddy` / `.codex` 等 | Workspace Root | 仅编辑器适配器迁移/合并到 Root                  |
-| `.ai-agent`                           | 安装目录           | Runtime、Skills、Pipelines            |
-| `.aafe-memory`                        | 安装目录           | 项目 Memory（`memory.path`，update 不覆盖） |
-| `.docs`                               | 安装目录           | 架构文档与 Knowledge 视图                  |
-| `.aafe.config.json`                   | 安装目录           | 项目配置，含 `workspace` 元数据              |
+| `.aafe/runtime`                           | 安装目录           | Runtime、Skills、Pipelines            |
+| `.aafe/memory`                        | 安装目录           | 项目 Memory（`memory.path`，update 不覆盖） |
+| `.aafe/docs`                               | 安装目录           | 架构文档与 Knowledge 视图                  |
+| `.aafe/config.json`                   | 安装目录           | 项目配置，含 `workspace` 元数据              |
 
 
 迁移时，编辑器文件内的路径引用会自动重写为安装目录实际路径，例如：
 
 ```text
-.ai-agent/skill-index.md  →  bklog/web/.ai-agent/skill-index.md
-.docs/guide.md            →  bklog/web/.docs/guide.md
+.aafe/runtime/skill-index.md  →  bklog/web/.aafe/runtime/skill-index.md
+.aafe/docs/guide.md            →  bklog/web/.aafe/docs/guide.md
 .cursor/hooks/...         →  .cursor/hooks/web/...
 ```
 
@@ -418,9 +423,9 @@ npx aafe init --yes \
 
 
 
-### `.aafe.config.json` 中的 workspace 配置
+### `.aafe/config.json` 中的 workspace 配置
 
-子目录安装且启用分层后，安装目录下的 `.aafe.config.json` 会写入类似配置：
+子目录安装且启用分层后，安装目录下的 `.aafe/config.json` 会写入类似配置：
 
 ```json
 {
@@ -430,10 +435,10 @@ npx aafe init --yes \
     "workspaceRoot": "../..",
     "moduleName": "web",
     "moduleRelativePath": "bklog/web",
-    "retainInInstallDir": [".ai-agent", ".docs", ".aafe.config.json"],
+    "retainInInstallDir": [".aafe/runtime", ".aafe/docs", ".aafe/config.json"],
     "editorOnlyAtWorkspaceRoot": true,
-    "agentPrefix": "bklog/web/.ai-agent",
-    "docsPrefix": "bklog/web/.docs",
+    "agentPrefix": "bklog/web/.aafe/runtime",
+    "docsPrefix": "bklog/web/.aafe/docs",
     "editorLayers": {
       "cursor": ".cursor/{rules,skills,hooks,context}/web",
       "codebuddy": ".codebuddy/web",
@@ -443,7 +448,7 @@ npx aafe init --yes \
 }
 ```
 
-`aafe doctor` 会校验 Workspace Root 下的分层编辑器文件，并警告安装目录仍残留 `.cursor` / `.codebuddy` 或 Root 下误放的 `.ai-agent` / `.docs`。
+`aafe doctor` 会校验 Workspace Root 下的分层编辑器文件，并警告安装目录仍残留 `.cursor` / `.codebuddy` 或 Root 下误放的 `.aafe/runtime` / `.aafe/docs`。
 
 ## 项目更新与诊断
 
@@ -457,10 +462,10 @@ npx --yes @aafe/agent-runtime@latest doctor
 
 `aafe update` 默认会：
 
-- 刷新 `.ai-agent` Runtime、Skills、Pipelines 和 Gates；
+- 刷新 `.aafe/runtime` Runtime、Skills、Pipelines 和 Gates；
 - 刷新编辑器入口和 Hooks（含 Workspace Root 分层编辑器配置）；
 - 迁移旧版本遗留的文件和配置（见 [自动迁移历史文件与配置](#自动迁移历史文件与配置)），结果在输出的 `migration` 字段；
-- 保留 `.ai-agent/project.md`、`.ai-agent/project-skills/**`、`.ai-agent/rules/**` 和 `memory.path` 指向的 Memory 目录（默认 `.aafe-memory/**`）；
+- 保留 `.aafe/runtime/project.md`、`.aafe/runtime/project-skills/**`、`.aafe/runtime/rules/**` 和 `memory.path` 指向的 Memory 目录（默认 `.aafe/memory/**`）；
 - TTY 下询问是否强制执行 `aafe analyze`（默认 Yes）；强制时覆盖 analyze 产物并迁移旧布局，保留 `.aafe/e2e/` 与 `.aafe/runs/`；
 - 自动刷新 Knowledge 关系视图；
 - 执行 `doctor` 校验。
@@ -480,15 +485,15 @@ aafe update --yes --module-name=web --migrate-editors   # 子目录安装迁移�
 
 ## Memory
 
-项目记忆已从 `.ai-agent/memory/` 迁出。`aafe init` / `aafe update` 之后，**必须先指定 Memory 目录**，所有读写都走这个目录，不要再往 `.ai-agent/memory/` 写学习记录。
+项目记忆已从 `.aafe/runtime/memory/` 迁出。`aafe init` / `aafe update` 之后，**必须先指定 Memory 目录**，所有读写都走这个目录，不要再往 `.aafe/runtime/memory/` 写学习记录。
 
-目录由 `.aafe.config.json` → `memory.path` 指定，相对**安装目录**（子目录安装时是模块目录，不是仓库 Root）。默认 `.aafe-memory/`。`aafe update` 不会覆盖该目录。
+目录由 `.aafe/config.json` → `memory.path` 指定，相对**安装目录**（子目录安装时是模块目录，不是仓库 Root）。默认 `.aafe/memory/`。`aafe update` 不会覆盖该目录。
 
 ```json
 {
   "memory": {
     "enabled": true,
-    "path": ".aafe-memory",
+    "path": ".aafe/memory",
     "remote": {
       "enabled": false,
       "url": null,
@@ -503,11 +508,11 @@ aafe update --yes --module-name=web --migrate-editors   # 子目录安装迁移�
 
 | 路径                                                                                                  | 用途       |
 | --------------------------------------------------------------------------------------------------- | -------- |
-| `.aafe-memory/index.md`                                                                             | 目录入口     |
-| `.aafe-memory/learnings.jsonl`                                                                      | 追加式结构化记忆 |
-| `.aafe-memory/summary.md`                                                                           | 压缩摘要     |
-| `.aafe-memory/{project-design,components,conventions,decisions,experience,project-architecture}.md` | 分类主题     |
-| `.aafe-memory/knowledge-sync.jsonl`                                                                 | 任务完成同步日志 |
+| `.aafe/memory/index.md`                                                                             | 目录入口     |
+| `.aafe/memory/learnings.jsonl`                                                                      | 追加式结构化记忆 |
+| `.aafe/memory/summary.md`                                                                           | 压缩摘要     |
+| `.aafe/memory/{project-design,components,conventions,decisions,experience,project-architecture}.md` | 分类主题     |
+| `.aafe/memory/knowledge-sync.jsonl`                                                                 | 任务完成同步日志 |
 
 
 ```bash
@@ -522,13 +527,13 @@ aafe memory remote-status
 aafe memory sync --push
 ```
 
-远程同步需要先打开 `memory.remote.enabled` 并注册 MCP adapter；未配置时 `sync` / `upload` 会失败。License 校验缓存仍在 `.ai-agent/memory/file-license-ok.jsonl`，那是 Runtime 内部文件，不是项目 Memory。
+远程同步需要先打开 `memory.remote.enabled` 并注册 MCP adapter；未配置时 `sync` / `upload` 会失败。License 校验缓存仍在 `.aafe/runtime/memory/file-license-ok.jsonl`，那是 Runtime 内部文件，不是项目 Memory。
 
-前端 OOM / 泄漏诊断是另一套 opt-in 能力（`.ai-agent/frontend-memory/`），与这里的项目记忆目录无关。
+前端 OOM / 泄漏诊断是另一套 opt-in 能力（`.aafe/runtime/frontend-memory/`），与这里的项目记忆目录无关。
 
 ## DDD（显式开启）
 
-DDD 是 **opt-in** 的。在用户明确表达 DDD 意图之前，Agent 不会读取 `.ai-agent/ddd/` 下的任何文件，也不做限界上下文、聚合和领域事件分析。代码库里恰好存在的 DDD 术语不构成启用理由。
+DDD 是 **opt-in** 的。在用户明确表达 DDD 意图之前，Agent 不会读取 `.aafe/runtime/ddd/` 下的任何文件，也不做限界上下文、聚合和领域事件分析。代码库里恰好存在的 DDD 术语不构成启用理由。
 
 ### 门禁与范围
 
@@ -642,7 +647,7 @@ SDD 默认启用，并且是现有通用 `feature` pipeline 的规格规划层�
 {
   "sdd": {
     "enabled": true,
-    "root": "openspec",
+    "root": ".aafe/sdd",
     "schema": "spec-driven",
     "approvalRequired": true
   }
@@ -693,7 +698,7 @@ flowchart LR
   R["任一 artifact 修订"] -. "revision + 1；验证与审批失效" .-> V
 ```
 
-共享 artifact 位于 `openspec/changes/<changeId>/` 和 `openspec/specs/`；Task 私有状态位于 `.aafe/tasks/<taskId>/sdd/`，包含 `change.json`、revision 快照、traceability 和 verification evidence。一个 Task 最多绑定一个 active change，一个 change 只属于一个 Task。
+本地 SDD artifact 位于 `.aafe/sdd/changes/<changeId>/` 和 `.aafe/sdd/specs/`；Task 私有状态位于 `.aafe/tasks/<taskId>/sdd/`，包含 `change.json`、revision 快照、traceability 和 verification evidence。整个 `.aafe/` 属于本地 AI Coding 工作目录并由 Git 忽略；需要进入代码评审的需求结论应写入项目正式文档，而不是提交 `.aafe/sdd`。一个 Task 最多绑定一个 active change，一个 change 只属于一个 Task。
 
 ```mermaid
 stateDiagram-v2
@@ -894,7 +899,7 @@ flowchart TD
 
 ### 三个运行面及其衔接
 
-当前实现提供三个相互协作但入口不同的运行面。它们共享 `.ai-agent` Rules/Skills 和 `.aafe` 持久化约定，但不能把其中一个入口的能力误认为另一个入口已经自动执行。
+当前实现提供三个相互协作但入口不同的运行面。它们共享 `.aafe/runtime` Rules/Skills 和 `.aafe` 持久化约定，但不能把其中一个入口的能力误认为另一个入口已经自动执行。
 
 ```mermaid
 flowchart TB
@@ -933,7 +938,7 @@ flowchart TB
 
 实际边界：
 
-- `aafe pipeline`（或 `aafe run --legacy`）执行 `.ai-agent/pipelines/*.yaml`；默认 `feature` 已融合 SDD 规划。
+- `aafe pipeline`（或 `aafe run --legacy`）执行 `.aafe/runtime/pipelines/*.yaml`；默认 `feature` 已融合 SDD 规划。
 - 明确 DDD、设计模式或 graph 请求会路由到各自专用 pipeline；当前这些专用 pipeline 仍未内嵌 SDD steps，这是现有实现边界。
 - `aafe run` 执行 Planner + Orchestrator，先得到 Context Package；仅当 Agent 模式启用或 developer provider 为 Cursor 时再调用 Cursor SDK。
 - `aafe sdd` 管理持久化 OpenSpec artifact、revision、审批、同步和归档；feature pipeline 的结构化结果不会自动落盘到 OpenSpec。
@@ -967,7 +972,7 @@ TAPD 分支动作：
 
 ### [2] 任务执行决策
 
-需求与分支决策闭合后才开始改代码。普通小改按项目既有模式实施；非平凡前端任务进入 `.ai-agent/runtime/engine.md`、`runtime/router.yaml` 和对应 `pipelines/*.yaml`；多方案或高风险改动进入 Plan Gate。DDD 与设计模式包是显式开启，用户没有明确表达时不自动加载。
+需求与分支决策闭合后才开始改代码。普通小改按项目既有模式实施；非平凡前端任务进入 `.aafe/runtime/runtime/engine.md`、`runtime/router.yaml` 和对应 `pipelines/*.yaml`；多方案或高风险改动进入 Plan Gate。DDD 与设计模式包是显式开启，用户没有明确表达时不自动加载。
 
 执行中遵守最小改动原则：只改与需求、根因和影响范围相关的文件；新增源码文件加 License；已有 License 文件用 `aafe license ensure <path>` 校验。
 
@@ -1004,7 +1009,7 @@ UI/E2E 的 URL 每次可能不同，缺 URL 时必须停下来问。禁止猜 `h
 
 自测完成后不固定提交，而是进入提交意图判定。`ask` 模式下，用户同意 Commit/PR/MR 才执行；`autonomous` 模式下，LLM 根据当前 diff、分支、测试结果和工作流上下文判断是否提交。无 TAPD 关联时只做常规 Commit/PR/MR，不问 TAPD 回填；有 TAPD 关联时，在自测结束或用户触发提交后进入“是否回填 TAPD 单子”的门禁。
 
-Commit / PR / MR 读取 `.aafe.config.json`：
+Commit / PR / MR 读取 `.aafe/config.json`：
 
 ```json
 {
@@ -1097,7 +1102,7 @@ Planner 只认 capability，不认 Agent 名字，因此换实现不需要改 Pl
 ```bash
 AAFE_IDE_AGENT=0 aafe run "..."   # 单次命令 / CI，也接受 false / off / no
 aafe run "..." --no-ide-agent      # 等价的 CLI 参数
-# 项目级：.aafe.agents.json → "ideAgent": { "enabled": false }
+# 项目级：.aafe/agents.json → "ideAgent": { "enabled": false }
 ```
 
 CI 里建议关掉：没有交互式 IDE Agent 能接手，handoff 只会变成永远没人认领的 `skipped`，明确失败更有价值。要求结果完全可复现时同理。
@@ -1106,7 +1111,7 @@ CI 里建议关掉：没有交互式 IDE Agent 能接手，handoff 只会变成�
 
 ### Agent 契约与 Schema 校验
 
-每个 Agent 都绑定一组契约：`prompt` + `inputSchema` + `outputSchema`，默认从 `src/agents/<id>/` 装载，也可以在 `.aafe.agents.json` 里指向项目自己的文件或内联 schema。
+每个 Agent 都绑定一组契约：`prompt` + `inputSchema` + `outputSchema`，默认从 `src/agents/<id>/` 装载，也可以在 `.aafe/agents.json` 里指向项目自己的文件或内联 schema。
 
 Agent Platform 的 `AgentRuntime` 是所有 capability Agent 的唯一执行路径：
 
@@ -1129,9 +1134,9 @@ Agent Platform 的 `AgentRuntime` 是所有 capability Agent 的唯一执行路�
 
 指向不存在文件的 evidence 会被丢弃并计数——一条指不到任何地方的证据，比没有证据更糟。
 
-### `.aafe.agents.json`
+### `.aafe/agents.json`
 
-Agent 接线独立成文件，避免把 `.aafe.config.json` 撑爆。`aafe init` / `aafe update` 只在缺失时生成，不覆盖已有配置；`aafe doctor` 会校验每个 capability 都能解析到启用的 Agent。
+Agent 接线独立成文件，避免把 `.aafe/config.json` 撑爆。`aafe init` / `aafe update` 只在缺失时生成，不覆盖已有配置；`aafe doctor` 会校验每个 capability 都能解析到启用的 Agent。
 
 ```json
 {
@@ -1322,7 +1327,7 @@ stateDiagram-v2
 - 并发上限只约束同一个 `TaskManager` 实例；多个独立 CLI 进程不共享内存 semaphore。`task recover` 会在单次进程内并发重排候选任务。
 - `recover()` 扫描 `queued / planning / ready / running`。有 `agentId + activeRunId` 的 running Task 用 `Agent.getRun` 重连；其他候选重新入队。
 - `recoverOnStart` 只在 API 调用 `TaskManager.initialize()` 时生效；当前 `aafe task` CLI 不会自动调用它，进程重启后需显式执行 `aafe task recover`。
-- Cursor Cloud 启动前验证 `.aafe.config.json`、Skill Index、项目入口和 Cursor 指针均存在且被 Git 跟踪。SDD 启用时还要求 SDD Skill 与指针可被 Cloud clone 获取。
+- Cursor Cloud 启动前验证 `.aafe/config.json`、Skill Index、项目入口和 Cursor 指针均存在且被 Git 跟踪。SDD 启用时还要求 SDD Skill 与指针可被 Cloud clone 获取。
 - `agent.manager.enabled` 目前控制初始化配置与 doctor 提示，但 `aafe task` 命令本身不以该值作为硬开关；显式调用仍会进入 TaskManager。
 - 同一 Task 复用一个 Cursor Agent、可产生多个 Run；终态后关闭本地 session handle，持久化 Agent/Run ID 供恢复与审计。
 - `autoCreatePR` 默认关闭；Task Manager 不替代 Task Spine 的 Commit、PR/MR 和 TAPD 回填判断。
@@ -1335,7 +1340,7 @@ WeCom 的多项目初始化入口为 `aafe bot project init --wecom --workspace=
 
 `aafe init` / `aafe update` 会在当前安装项目补充 `e2e.devServer`、`local.settings.e2e.aafe.cjs` 和对应构建工具的包装入口，仅创建缺失配置/文件，保留项目已有设置。初始化不启动进程、不获取 Cookie、不安装构建依赖；`update --dry-run` 不落盘。
 
-在项目 `.aafe.config.json` 中启用 `e2e.devServer.enabled`，填写 `proxyTarget`、`proxyPaths` 和 `url`（默认本地 `http://127.0.0.1:8011`）。默认启动 argv 为 `npx --no-install webpack serve --config aafe.e2e.webpack.cjs`，要求项目已安装 Webpack CLI/Dev Server。自定义框架可改为 `["npm", "run", "dev:e2e"]`；该脚本需接入独立 E2E 设置并消费 `AAFE_E2E_DEV_URL` / `AAFE_E2E_PORT`，不能固定端口。`e2e.auth.readySelector` 或同源 `checkUrl` 可用于增强登录后的业务态校验，但不是 Get Token MCP 的启动前提。
+在项目 `.aafe/config.json` 中启用 `e2e.devServer.enabled`，填写 `proxyTarget`、`proxyPaths` 和 `url`（默认本地 `http://127.0.0.1:8011`）。默认启动 argv 为 `npx --no-install webpack serve --config aafe.e2e.webpack.cjs`，要求项目已安装 Webpack CLI/Dev Server。自定义框架可改为 `["npm", "run", "dev:e2e"]`；该脚本需接入独立 E2E 设置并消费 `AAFE_E2E_DEV_URL` / `AAFE_E2E_PORT`，不能固定端口。`e2e.auth.readySelector` 或同源 `checkUrl` 可用于增强登录后的业务态校验，但不是 Get Token MCP 的启动前提。
 
 启用后 `aafe test --run` 在当前 checkout 启动本地服务、等待就绪、执行现有 MCP/缓存/授权登录及 Playwright，结束或收到 SIGINT/SIGTERM 后清理本次服务。仅支持 macOS/Linux 进程组；不复用被占用的端口。代理只转发浏览器本次请求 Cookie，不读取 `.cookie`，默认验证目标 TLS。显式远程 `--base-url` 不启动本地服务，dry-run 也不启动。
 
@@ -1343,7 +1348,7 @@ WeCom 多项目仍按任务原项目读取配置，在 worktree 执行代码，�
 
 Playwright E2E 与 Runtime 分开配置。`aafe init` / `aafe update` 之后，**必须先指定用例和产物目录**；执行、报告和登录态只认这些路径，不要散落到 `test/ui/`、`playwright-report/`、`test-results/`。
 
-目录写在 `.aafe.config.json` → `e2e`，相对**安装目录**：
+目录写在 `.aafe/config.json` → `e2e`，相对**安装目录**：
 
 
 | 配置                  | 默认                  | 必须指定 | 用途                                |
@@ -1408,7 +1413,7 @@ aafe test --pr=https://github.com/acme/app/pull/12 --run --base-url='https://pre
 
 ### E2E 自动 Get Token MCP 认证
 
-`aafe test --run` 会读取当前项目 `.aafe.config.json` 的 `agent.mcp`，复用其 `config`、`settingSources` 与 `servers`（内联配置优先）。这只是共用配置解析，不调用 Cursor，也不依赖 Bot。
+`aafe test --run` 会读取当前项目 `.aafe/config.json` 的 `agent.mcp`，复用其 `config`、`settingSources` 与 `servers`（内联配置优先）。这只是共用配置解析，不调用 Cursor，也不依赖 Bot。
 
 当页面需要登录时，优先自动选择名称匹配 git-code/Token 或包含 `X-Cookie-Provider-Token` 请求头的 MCP，即使已有本地登录缓存也优先 MCP；多个候选必须通过 `e2e.auth.mcp.server` 指定。不扫描或调用无关 MCP。支持 Streamable HTTP、显式 `type: "sse"` 和 stdio，连接后先确认 `get_login_cookie` 工具可用，每轮仅调用一次，不传 RTX，不自动重试。
 
@@ -1449,7 +1454,7 @@ MCP Cookie 仅保存在内存，不写 storageState、日志或报告；此模�
 
 ## Knowledge Center
 
-Knowledge Center 是基于项目代码、架构文档、Mermaid 图、Memory 和 Git 变更的 AI 项目知识管理能力。它不要求创建独立的深度文档站点，优先使用项目已有的 `.docs` 作为知识来源。
+Knowledge Center 是基于项目代码、架构文档、Mermaid 图、Memory 和 Git 变更的 AI 项目知识管理能力。它不要求创建独立的深度文档站点，优先使用项目已有的 `.aafe/docs` 作为知识来源。
 
 ```bash
 npx aafe knowledge init
@@ -1462,27 +1467,27 @@ aafe knowledge update --dry-run    # 预览
 
 ```bash
 aafe knowledge update \
-  --architecture-docs=.docs \
-  --knowledge-docs=.docs/aafe-generated
+  --architecture-docs=.aafe/docs \
+  --knowledge-docs=.aafe/docs/aafe-generated
 ```
 
 默认生成：
 
 ```text
-.docs/aafe-generated/
+.aafe/docs/aafe-generated/
 ├── README.md
 ├── 组件关系.md
 ├── 业务关系与数据流.md
 └── 影响范围与测试预测.md
 ```
 
-这些是生成视图；原始 `.docs` 文档不会被覆盖。采集内容包括页面路由与模块、Vue/React 组件关系、Store/API/Worker/Storage、测试路径与变更关系、架构文档及 Mermaid 图、影响范围与测试预测，以及 Memory、版本、来源和审核状态。
+这些是生成视图；原始 `.aafe/docs` 文档不会被覆盖。采集内容包括页面路由与模块、Vue/React 组件关系、Store/API/Worker/Storage、测试路径与变更关系、架构文档及 Mermaid 图、影响范围与测试预测，以及 Memory、版本、来源和审核状态。
 
 ## Knowledge Web
 
 `knowledge-web` 将当前项目的 Knowledge 数据生成一套本地只读可视化页面。
 
-在 **AAFE 安装目录**（存在 `.ai-agent` 的目录，Monorepo 子模块则在对应子目录）执行：
+在 **AAFE 安装目录**（存在 `.aafe/runtime` 的目录，Monorepo 子模块则在对应子目录）执行：
 
 ```bash
 npx aafe knowledge update                      # 建议先更新数据
@@ -1491,7 +1496,7 @@ npx aafe knowledge-web --serve --port=4173     # 生成并启动本地服务
 
 浏览器访问 `http://127.0.0.1:4173/`。`--serve` 会占用当前终端，按 `Ctrl+C` 停止。
 
-不加 `--serve` 时只生成静态 HTML，可直接打开 `.docs/aafe-generated/knowledge-web/index.html`。
+不加 `--serve` 时只生成静态 HTML，可直接打开 `.aafe/docs/aafe-generated/knowledge-web/index.html`。
 
 ### 常用参数
 
@@ -1502,8 +1507,8 @@ npx aafe knowledge-web --serve --port=4173     # 生成并启动本地服务
 | `--port=<number>`            | 服务端口，默认 `4173`                               |
 | `--host=<host>`              | 服务主机，默认 `127.0.0.1`                          |
 | `--dry-run`                  | 预览将生成的文件，不写入磁盘                               |
-| `--architecture-docs=<path>` | 架构文档目录，默认 `.docs`                            |
-| `--output=<path>`            | 输出目录，默认 `.docs/aafe-generated/knowledge-web` |
+| `--architecture-docs=<path>` | 架构文档目录，默认 `.aafe/docs`                            |
+| `--output=<path>`            | 输出目录，默认 `.aafe/docs/aafe-generated/knowledge-web` |
 
 
 
@@ -1511,7 +1516,7 @@ npx aafe knowledge-web --serve --port=4173     # 生成并启动本地服务
 ### 默认输出目录
 
 ```text
-.docs/aafe-generated/knowledge-web/
+.aafe/docs/aafe-generated/knowledge-web/
 ├── index.html          # 项目总览与扫描统计
 ├── modules.html        # 模块关系
 ├── routes.html         # 路由与页面
@@ -1522,7 +1527,7 @@ npx aafe knowledge-web --serve --port=4173     # 生成并启动本地服务
 └── site.json           # 页面和图表索引
 ```
 
-它是 Knowledge 的模块化可视化索引，不替代源码、`.docs` 原文或测试结果。
+它是 Knowledge 的模块化可视化索引，不替代源码、`.aafe/docs` 原文或测试结果。
 
 ## Agent 内自主命中
 
@@ -1562,7 +1567,7 @@ aafe task-completion
 aafe task-completion --dry-run
 ```
 
-执行结果记录到 `memory.path` 下的 `knowledge-sync.jsonl`（默认 `.aafe-memory/knowledge-sync.jsonl`）。默认策略：任务失败时不写入 Knowledge；同步失败不阻断原任务，只记录日志。需要严格阻断时把 `.aafe.config.json` 的 `taskCompletion.failClosed` 改为 `true`。
+执行结果记录到 `memory.path` 下的 `knowledge-sync.jsonl`（默认 `.aafe/memory/knowledge-sync.jsonl`）。默认策略：任务失败时不写入 Knowledge；同步失败不阻断原任务，只记录日志。需要严格阻断时把 `.aafe/config.json` 的 `taskCompletion.failClosed` 改为 `true`。
 
 ```json
 {
@@ -1571,7 +1576,7 @@ aafe task-completion --dry-run
     "command": "aafe task-completion",
     "steps": ["aafe knowledge update", "aafe knowledge-web", "aafe update", "aafe doctor"],
     "failClosed": false,
-    "log": ".aafe-memory/knowledge-sync.jsonl"
+    "log": ".aafe/memory/knowledge-sync.jsonl"
   }
 }
 ```
@@ -1580,18 +1585,18 @@ aafe task-completion --dry-run
 
 ## 架构文档接入
 
-如果项目存在 `.docs` 或其他架构文档目录，`aafe analyze` 会读取 Markdown / MDX 架构说明、Mermaid `.mmd` 图表，以及路由、模块、Store、API 和数据流说明。
+如果项目存在 `.aafe/docs` 或其他架构文档目录，`aafe analyze` 会读取 Markdown / MDX 架构说明、Mermaid `.mmd` 图表，以及路由、模块、Store、API 和数据流说明。
 
 ```bash
-aafe analyze --architecture-docs=.docs
+aafe analyze --architecture-docs=.aafe/docs
 ```
 
 生成：
 
 ```text
-.ai-agent/skills/project-architecture-locator.md
-.aafe-memory/project-architecture.md
-.ai-agent/skills/knowledge-center-architecture.md
+.aafe/runtime/skills/project-architecture-locator.md
+.aafe/memory/project-architecture.md
+.aafe/runtime/skills/knowledge-center-architecture.md
 ```
 
 使用原则：
@@ -1626,7 +1631,7 @@ sdd-gate → memory-recaller → sdd-explore
 
 只有请求明确表达了相应意图，才会改走 `domain-feature` 或 `pattern-feature` 管线；graph 请求走 `graph-feature`。这些专用 pipeline 当前尚未复用通用 feature 的 SDD steps。
 
-任务结束前，必须基于 `.docs` 和相关模块关系输出：直接/间接/潜在影响范围、架构证据、P0/P1/P2 测试预测、已执行与未覆盖的测试，以及未验证风险和人工确认项。
+任务结束前，必须基于 `.aafe/docs` 和相关模块关系输出：直接/间接/潜在影响范围、架构证据、P0/P1/P2 测试预测、已执行与未覆盖的测试，以及未验证风险和人工确认项。
 
 ## 项目目录结构
 
@@ -1635,33 +1640,26 @@ sdd-gate → memory-recaller → sdd-explore
 ### 标准安装（项目根目录即 Workspace Root）
 
 ```text
-.ai-agent/
-├── runtime/                    # engine.md router.yaml gates.yaml protocol.md memory.md
-├── skills/                     # 通用技能
-├── pipelines/                  # feature / domain-feature / pattern-feature / refactor / performance …
-├── scenarios/
-├── ddd/                        # DDD 知识包（opt-in）
-├── frontend-engineering/       # 设计模式知识包（opt-in）
-├── frontend-memory/            # 前端 OOM 诊断包（opt-in，不是项目 Memory）
-├── sdd/                        # SDD Skill 与 artifact/workflow rules（默认启用）
-├── project.md                  # 项目自有，update 不覆盖
-├── project-skills/             # 项目自有，update 不覆盖
-└── rules/                      # 项目自有，update 不覆盖
-
-.aafe-memory/                   # 项目 Memory（memory.path，必须指定目录；update 不覆盖）
-├── index.md
-├── learnings.jsonl
-└── summary.md
-
-.aafe/                          # analyze 与运行状态
+.aafe/
+├── config.json                 # 项目配置
+├── agents.json                 # Planner / Agent / Provider 接线
+├── runtime/                    # Rules / Skills / Pipelines / Runtime
+│   ├── runtime/                # engine.md router.yaml gates.yaml protocol.md memory.md
+│   ├── skills/                 # 通用技能
+│   ├── pipelines/              # feature / domain-feature / pattern-feature / refactor / performance …
+│   ├── ddd/                    # DDD 知识包（opt-in）
+│   ├── frontend-engineering/   # 设计模式知识包（opt-in）
+│   ├── frontend-memory/        # 前端 OOM 诊断包（opt-in）
+│   ├── project.md              # 项目自有，update 不覆盖
+│   ├── project-skills/         # 项目自有，update 不覆盖
+│   └── rules/                  # 项目自有，update 不覆盖
+├── memory/                     # 项目 Memory，update 不覆盖
+├── docs/                       # 架构文档与 Knowledge 视图
+├── sdd/                        # OpenSpec changes / specs
+├── analyze/                    # 静态分析与检索索引
 ├── tasks/<taskId>/             # task.json / context.json / events.jsonl
-│   └── sdd/                    # change.json / revisions / traceability
 ├── runs/<runId>/               # Planner + Orchestrator 运行记录
-└── e2e/                        # E2E 报告 / spec / auth（见 e2e.*Dir）
-
-openspec/
-├── changes/<changeId>/         # proposal / specs / design / tasks
-└── specs/                      # sync 后的主规格
+└── e2e/                        # E2E 报告 / spec / auth
 
 tests/ui-ai/cases/              # E2E YAML 用例（e2e.casesDir）
 
@@ -1670,11 +1668,9 @@ tests/ui-ai/cases/              # E2E YAML 用例（e2e.casesDir）
 ├── skills/
 └── hooks/
 
-.docs/
-└── aafe-generated/
 ```
 
-`.ai-agent/` 是项目 AI Runtime 入口；项目 Memory 在 `memory.path`（默认 `.aafe-memory/`）；Task/Run 状态在 `.aafe/`；共享 SDD artifact 在 `openspec/`。E2E 用例和报告只写 `e2e.casesDir` / `e2e.reportDir`。`.docs/` 保留原始架构说明及 Knowledge 生成视图；编辑器目录只是指向 `.ai-agent` 的薄适配层。
+`.aafe/runtime/` 是项目 AI Runtime 入口；项目 Memory、文档、SDD、分析、Task/Run 和 E2E 状态全部位于同一个 `.aafe/` 根目录。编辑器目录只是指向 `.aafe/runtime` 的薄适配层。
 
 ### 子目录安装（Monorepo / 多模块）
 
@@ -1689,10 +1685,7 @@ Runtime 知识仍在安装目录；编辑器适配器在 Workspace Root 按模�
 CLAUDE.md                  # 含 <!-- AAFE:module:web --> 模块块
 
 # 安装目录 bklog/web/
-.ai-agent/
-.aafe-memory/              # memory.path，相对安装目录
-.aafe.config.json          # 含 workspace / memory.path / e2e.*Dir
-.docs/
+.aafe/                     # runtime / memory / docs / sdd / analyze / config.json
 package.json
 ```
 
@@ -1706,7 +1699,7 @@ AAFE 提供两条互不替代的链路：
 | 场景             | 命令                                 | 写入位置              |
 | -------------- | ---------------------------------- | ----------------- |
 | 下载 Agent Skill | `aafe skills install ... --github` | Agent Skills 目录   |
-| 接入业务项目 Runtime | `aafe init/update/analyze/doctor`  | 业务项目 `.ai-agent/` |
+| 接入业务项目 Runtime | `aafe init/update/analyze/doctor`  | 业务项目 `.aafe/runtime/` |
 
 
 ```bash
@@ -1745,9 +1738,9 @@ git diff --check
 - DDD 与设计模式均为显式开启，不因代码库里的术语或需求里的裸关键词自动激活；
 - 模式选型的产物是**最小充分的模式组合**，「不用设计模式」是合法结论；
 - 领域模型区分 `observed` 与 `inferred`，没有证据的推断不伪装成事实；
-- Knowledge Center 使用项目代码、`.docs`、Mermaid 图和 Memory；
+- Knowledge Center 使用项目代码、`.aafe/docs`、Mermaid 图和 Memory；
 - Knowledge Web 是本地可视化索引，不是独立深度文档站点；
-- 子目录安装时，仅编辑器适配器写入 Workspace Root；`.ai-agent` / `.aafe-memory` / `.docs` 保留在安装目录；
+- 子目录安装时，仅编辑器适配器写入 Workspace Root；`.aafe/runtime` / `.aafe/memory` / `.aafe/docs` 保留在安装目录；
 - Memory 与 E2E 都必须先指定目录（`memory.path`、`e2e.casesDir` / `e2e.reportDir` 等），不要写到未配置路径；
 - 自动生成内容必须保留来源、版本、置信度和审核状态；
 - 不上传源码、密钥、Token、Cookie 或未脱敏业务数据；

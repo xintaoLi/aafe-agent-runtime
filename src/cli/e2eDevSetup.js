@@ -20,7 +20,7 @@ export async function isE2eDevInitialized(root) {
     if (marker.version === 1 && marker.initialized === true) return true;
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
   let config;
-  try { config = JSON.parse(await readFile(path.join(root, '.aafe.config.json'), 'utf8')); }
+  try { config = JSON.parse(await readFile(path.join(root, '.aafe/config.json'), 'utf8')); }
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }
   const dev = config.e2e?.devServer;
   if (!dev || !Array.isArray(dev.command) || !dev.command.length) return false;
@@ -36,7 +36,7 @@ export async function isE2eDevInitialized(root) {
 
 // Seed project-owned files, even on update --force. Never execute local JS here.
 export async function initializeE2eDev(root, { build = null, defaults = {}, dryRun = false } = {}) {
-  const configPath = path.join(root, '.aafe.config.json');
+  const configPath = path.join(root, '.aafe/config.json');
   let config;
   try { config = JSON.parse(await readFile(configPath, 'utf8')); }
   catch (error) { if (error.code !== 'ENOENT') throw error; config = {}; }
@@ -57,6 +57,7 @@ export async function initializeE2eDev(root, { build = null, defaults = {}, dryR
   const routerModeAdded = !config.e2e?.routerMode && Boolean(build.routerMode);
   if (routerModeAdded) config.e2e = { ...config.e2e, routerMode: build.routerMode };
   if (!dryRun && ((!existing || untouchedSeed) || routerModeAdded)) {
+    await mkdir(path.dirname(configPath), { recursive: true });
     await writeFile(configPath, JSON.stringify(config, null, 2) + '\n');
   }
   const created = [];
@@ -93,7 +94,7 @@ export function devTemplates(tool = 'webpack') {
 const fs = require('node:fs');
 const path = require('node:path');
 const root = process.env.AAFE_E2E_CONFIG_ROOT || __dirname;
-const config = JSON.parse(fs.readFileSync(path.join(root, '.aafe.config.json'), 'utf8')).e2e?.devServer || {};
+const config = JSON.parse(fs.readFileSync(path.join(root, '.aafe/config.json'), 'utf8')).e2e?.devServer || {};
 const url = new URL(process.env.AAFE_E2E_DEV_URL || config.url);
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.protocol !== 'http:') throw new Error('E2E dev URL must be local HTTP');
 const target = new URL(config.proxyTarget);
@@ -120,7 +121,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 module.exports = async (env, argv) => {
   const root = process.env.AAFE_E2E_CONFIG_ROOT || __dirname;
-  const dev = JSON.parse(fs.readFileSync(path.join(root, '.aafe.config.json'), 'utf8')).e2e.devServer;
+  const dev = JSON.parse(fs.readFileSync(path.join(root, '.aafe/config.json'), 'utf8')).e2e.devServer;
   const filename = dev.webpackConfig === null ? null : path.resolve(__dirname, dev.webpackConfig || 'webpack.config.js');
   if (filename === __filename) throw new Error('E2E wrapper cannot load itself');
   const loaded = filename ? await import(pathToFileURL(filename).href) : { default: {} };
@@ -143,7 +144,7 @@ import settings from './local.settings.e2e.aafe.cjs';
 const checkout = path.dirname(fileURLToPath(import.meta.url));
 export default async (env) => {
   const source = process.env.AAFE_E2E_CONFIG_ROOT || checkout;
-  const dev = JSON.parse(fs.readFileSync(path.join(source, '.aafe.config.json'), 'utf8')).e2e.devServer;
+  const dev = JSON.parse(fs.readFileSync(path.join(source, '.aafe/config.json'), 'utf8')).e2e.devServer;
   const filename = dev.viteConfig ? path.resolve(checkout, dev.viteConfig) : undefined;
   if (filename === fileURLToPath(import.meta.url)) throw new Error('E2E wrapper cannot load itself');
   const loaded = await loadConfigFromFile(env, filename, checkout);

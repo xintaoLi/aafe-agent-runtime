@@ -44,7 +44,7 @@ export async function runCli(argv) {
     await bootstrapProject(installRoot, detection, initOptions);
     if (initOptions.workspaceLayout?.layeredEditors) {
       console.log(`AAFE runtime initialized in install dir. Editor adapters were written to workspace root for module "${initOptions.workspaceLayout.moduleName}".`);
-      console.log('.ai-agent and .docs remain in the install directory; editor pointers were rewritten accordingly.');
+      console.log('.aafe/runtime and .aafe/docs remain in the install directory; editor pointers were rewritten accordingly.');
       return;
     }
     console.log('AAFE runtime initialized.');
@@ -308,7 +308,7 @@ function printHelp() {
   console.log(`aafe <command>
 
 Commands:
-  init      Initialize .ai-agent runtime, memory and editor rules
+  init      Initialize .aafe/runtime runtime, memory and editor rules
   detect    Detect framework, editor and scenario
   project   Resolve current project directory and enumerate local Rules/Skills
             --host=cursor|codebuddy delegates activation to the editor
@@ -316,10 +316,10 @@ Commands:
             --project-root=<path> supports hosts whose process cwd is elsewhere
   doctor    Validate installed runtime files
   sync      Refresh generated runtime files
-  analyze   Generate architecture locator, .ai-agent/.docs AST analysis and on-demand skills
+  analyze   Generate architecture locator, .aafe/docs AST analysis and on-demand skills
   memory    Manage project self-growing memory
   license   Local fast BlueKing license check/ensure/mark (no AI; do not Read memory file)
-  knowledge  Initialize or update project Knowledge views in .docs
+  knowledge  Initialize or update project Knowledge views in .aafe/docs
   knowledge-web  Generate or serve the Knowledge Web visualization
   config    Local visual UI for CLI config (alias: ui)
   task-completion  Run automatic post-task Knowledge update, Runtime update and doctor
@@ -337,7 +337,7 @@ Commands:
   diagnose  Turn a failing test report into a located root cause
   task      Manage isolated durable Cursor Cloud tasks (create|list|status|continue|cancel|recover)
   telemetry  Read invocation baseline (.aafe/telemetry/invocations.jsonl); report [--json]
-  update    Refresh installed project .ai-agent capabilities from the current aafe package
+  update    Refresh installed project .aafe/runtime capabilities from the current aafe package
   migrate   Move files and config left by older versions to their current locations (--dry-run)
 
 Init options:
@@ -352,14 +352,14 @@ Init options:
   --migrate-cursor         Alias of --migrate-editors
   --no-migrate-editors     Skip editor adapter migration during init/update
   --no-migrate-cursor      Alias of --no-migrate-editors
-  --submit-cli=git|gtm     Commit/PR provider written to .aafe.config.json → submit.cli (default: git)
+  --submit-cli=git|gtm     Commit/PR provider written to .aafe/config.json → submit.cli (default: git)
   --workflow-mode=ask|autonomous  Gate interaction: ask user (default) or LLM auto-decide Commit/PR/backfill
-  --agent-mode[=on|off]    Enable Cursor SDK execution for aafe run via .aafe.config.json → agent.enabled
+  --agent-mode[=on|off]    Enable Cursor SDK execution for aafe run via .aafe/config.json → agent.enabled
   --agent-manager[=on|off]  Enable durable Cursor Cloud task management
   --max-concurrent-tasks=N  Maximum managed Cloud tasks running at once (default: 4)
   --task-output=<path>      Managed task state root (default: .aafe)
   --sdd / --no-sdd         Enable or disable automatic SDD task gating
-  --sdd-root=<path>         OpenSpec project root (default: openspec)
+  --sdd-root=<path>         OpenSpec project root (default: .aafe/sdd)
   --sdd-schema=<name>       SDD artifact schema (core supports spec-driven)
   --no-sdd-approval        Do not require explicit artifact approval
   --cursor-api-key-env=CURSOR_API_KEY  Env var name used by Cursor SDK (default)
@@ -368,34 +368,34 @@ Init options:
   --mcp-config=<path>     Write agent.mcp.config (Cursor mcp.json) for aafe run
   --mcp-setting-sources=project,user  Load Cursor MCP/settings sources (default: none)
   --no-mcp                Disable MCP for agent-mode execution
-  --e2e                    Enable Playwright E2E in .aafe.config.json (default)
+  --e2e                    Enable Playwright E2E in .aafe/config.json (default)
   --no-e2e                 Disable E2E
   --install-playwright     When enabling E2E, install playwright + @playwright/test (and Chromium)
 
 TAPD (init/update interactive):
-  When prompted, answer Y/Yes/是 to configure TAPD commit/submit backfill in .aafe.config.json
+  When prompted, answer Y/Yes/是 to configure TAPD commit/submit backfill in .aafe/config.json
 
 E2E (init/update interactive, or later):
   e2e.enabled defaults to true. Prompt default is Y; pass --no-e2e to disable. Missing Playwright may prompt to install.
   Later: aafe e2e enable | aafe e2e disable | aafe e2e status | aafe e2e install --yes | aafe e2e auth
 
 Submit CLI:
-  .aafe.config.json → "submit": { "cli": "git" | "gtm" }
+  .aafe/config.json → "submit": { "cli": "git" | "gtm" }
   git (default): Git CLI + Token API / aafe repo pr (gh optional fallback)
   gtm: gtm commit / gtm pr (project GTM config required; errors not forced)
 
 Code repo:
-  .aafe.config.json → "repo": { "githubAccessToken", "gongfengAccessToken", "reviewers", "labels" }
+  .aafe/config.json → "repo": { "githubAccessToken", "gongfengAccessToken", "reviewers", "labels" }
   If githubAccessToken / GITHUB_TOKEN is set, GitHub fetch/pull/push/PR use that token (aafe repo pr). gh is not required.
   reviewers / labels (string arrays) are attached when creating GitHub PR or Gongfeng MR.
 
 Workflow mode:
-  .aafe.config.json → "mode": { "workflow": "ask" | "autonomous" }
+  .aafe/config.json → "mode": { "workflow": "ask" | "autonomous" }
   ask (default): confirm at each gate (requirement / Plan / impact / Commit / PR / TAPD backfill)
-  autonomous: LLM decides those gates per .ai-agent/skills/workflow-mode.md; Hard Ask still stops for missing user-only facts
+  autonomous: LLM decides those gates per .aafe/runtime/skills/workflow-mode.md; Hard Ask still stops for missing user-only facts
 
 Agent mode:
-  .aafe.config.json → agent.enabled / agent.mcp
+  .aafe/config.json → agent.enabled / agent.mcp
   Overlay on aafe run only: analyze / context / impact / plan / test / IDE handoff stay unchanged.
   When enabled (or --agent=cursor), the generated context package is then executed via Cursor SDK.
   MCP is attached only to that Cursor step: agent.mcp.servers, agent.mcp.config, or --mcp-config=.
@@ -408,7 +408,7 @@ Analyze options:
   --docs-out=<path>            Alias of --output (legacy)
   --formats=json,jsonl,md,mmd  Output formats (default includes Mermaid .mmd)
   --mmd                        Kept for compatibility (mmd already in default)
-  --architecture-docs=.docs    Human architecture docs for Knowledge (unchanged)
+  --architecture-docs=.aafe/docs    Human architecture docs for Knowledge (unchanged)
   --max-depth=<n>              Entry import BFS depth (default 40)
   --max-files=<number>
   --force                      Overwrite analyze output and migrate leftover files from older layouts (keeps e2e/ and runs/)
@@ -440,7 +440,7 @@ Agent platform (context / impact / plan / run):
   --no-write                       Do not persist the run under <output>/runs/
   --no-ide-agent                   Do not hand unserved capabilities to the IDE agent
                                    (same as AAFE_IDE_AGENT=0 or ideAgent.enabled: false)
-  Agent wiring lives in .aafe.agents.json (planner provider, per-agent contract, policies).
+  Agent wiring lives in .aafe/agents.json (planner provider, per-agent contract, policies).
   Contracts (prompt + input/output schema) default to builtin:<agent-id> and may be
   overridden per agent; endpoint/model/prompt/schema fields expand \${ENV_VAR}.
 
@@ -478,9 +478,9 @@ Update options:
   --no-sync
   --sync-force
   --editors=cursor|codebuddy|cursor,codebuddy
-  --submit-cli=git|gtm   Update .aafe.config.json submit.cli without full interactive prompts
-  --workflow-mode=ask|autonomous  Update .aafe.config.json mode.workflow without full interactive prompts
-  --agent-mode[=on|off]  Update .aafe.config.json agent.enabled
+  --submit-cli=git|gtm   Update .aafe/config.json submit.cli without full interactive prompts
+  --workflow-mode=ask|autonomous  Update .aafe/config.json mode.workflow without full interactive prompts
+  --agent-mode[=on|off]  Update .aafe/config.json agent.enabled
   --mcp-config=<path>    Update agent.mcp.config (Cursor mcp.json)
   --mcp-setting-sources=project,user  Update agent.mcp.settingSources
   --no-mcp               Disable agent.mcp.enabled
@@ -495,7 +495,7 @@ Update options:
 
 async function readProjectConfig(root) {
   try {
-    const raw = await readFile(path.join(root, '.aafe.config.json'), 'utf8');
+    const raw = await readFile(path.join(root, '.aafe/config.json'), 'utf8');
     return JSON.parse(raw);
   } catch {
     return {};

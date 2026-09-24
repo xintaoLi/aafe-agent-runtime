@@ -18,8 +18,8 @@
  * IN THE SOFTWARE.
  */
 
-export function repoSubmitSkillContent(agentPrefix = '.ai-agent') {
-  const prefix = String(agentPrefix ?? '.ai-agent').replace(/\/+$/, '') || '.ai-agent';
+export function repoSubmitSkillContent(agentPrefix = '.aafe/runtime') {
+  const prefix = String(agentPrefix ?? '.aafe/runtime').replace(/\/+$/, '') || '.aafe/runtime';
   return `# Skill: Repo Submit（Token-first GitHub / 工蜂）
 
 Trigger: 代码 **提交 / 拉取 / push / PR / MR**，或 TAPD Submit Phase D。
@@ -28,7 +28,7 @@ Companion: \`${prefix}/skills/tapd-submit-backfill.md\`
 
 Hard:
 
-- 先读 \`.aafe.config.json\` → \`repo\`（代码仓库配置）。
+- 先读 \`.aafe/config.json\` → \`repo\`（代码仓库配置）。
 - **先判定 \`GITHUB_TOKEN\` / \`GH_TOKEN\`，再判定 \`repo.githubAccessToken\`**。解析到 Token 后，临时注入 \`GITHUB_TOKEN\` 执行 GitHub 相关操作，**不依赖项目内是否安装 \`gh\`**。
 - **禁止**把 Token 写进命令行参数、\`git remote set-url\` 或对话明文。
 - \`repo.reviewers\` / \`repo.labels\` 非空时，创建或补写 PR/MR **必须**带上。
@@ -38,10 +38,10 @@ Hard:
 ## Phase R0 — 读配置
 
 \`\`\`text
-.aafe.config.json → repo
+.aafe/config.json → repo
   githubAccessToken / gongfengAccessToken
   reviewers[] / labels[]
-.aafe.config.json → submit.cli   # git | gtm
+.aafe/config.json → submit.cli   # git | gtm
 \`\`\`
 
 展开 \`\${ENV}\`。环境变量已有值时优先于配置文件；配置文件 Token 只允许进入本次子进程环境，禁止落盘到 remote URL。
@@ -94,7 +94,7 @@ aafe repo pr --title="<title>" --body="<body>" --base=<base> --head=<head>
 也可用 curl（\`Authorization: Bearer $GITHUB_TOKEN\`），效果相同。  
 \`--dry-run\` 只打印计划，不发请求。
 
-若 Token API 创建失败，允许降级到 \`gh pr create\`，但必须先输出降级提示和失败原因；降级子进程也要沿用临时注入的 Token 环境。正常情况下 \`.aafe.config.json\` Token 优先于 \`gh\`。
+若 Token API 创建失败，允许降级到 \`gh pr create\`，但必须先输出降级提示和失败原因；降级子进程也要沿用临时注入的 Token 环境。正常情况下 \`.aafe/config.json\` Token 优先于 \`gh\`。
 
 ---
 
@@ -117,5 +117,5 @@ aafe repo pr --title="<title>" --body="<body>" --base=<base> --head=<head>
 }
 
 export function repoSubmitSkill() {
-  return repoSubmitSkillContent('.ai-agent');
+  return repoSubmitSkillContent('.aafe/runtime');
 }

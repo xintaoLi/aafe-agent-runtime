@@ -45,7 +45,7 @@ async function writeCompletionLog(root, results) {
 
 export async function hasCompletionHook(root) {
   try {
-    const config = JSON.parse(await readFile(path.join(root, '.aafe.config.json'), 'utf8'));
+    const config = JSON.parse(await readFile(path.join(root, '.aafe/config.json'), 'utf8'));
     return config.taskCompletion?.enabled === true;
   } catch {
     return false;

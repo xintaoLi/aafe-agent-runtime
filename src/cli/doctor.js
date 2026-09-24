@@ -23,58 +23,58 @@ const REQUIRED_CAPABILITIES = [
 ];
 
 const requiredFiles = [
-  '.ai-agent/skill-index.md',
-  '.ai-agent/runtime/engine.md',
-  '.ai-agent/runtime/router.yaml',
-  '.ai-agent/runtime/gates.yaml',
-  '.ai-agent/runtime/memory.md',
-  '.ai-agent/pipelines/feature.yaml',
-  '.ai-agent/pipelines/domain-feature.yaml',
-  '.ai-agent/pipelines/pattern-feature.yaml',
-  '.ai-agent/pipelines/memory-diagnosis.yaml',
-  '.ai-agent/skills/architect.md',
-  ...dddRuntimePaths('.ai-agent'),
-  ...patternRuntimePaths('.ai-agent'),
-  ...memoryDiagnosisRuntimePaths('.ai-agent'),
-  '.ai-agent/skills/pattern-interviewer.md',
-  '.ai-agent/skills/pattern-selector.md',
-  '.ai-agent/skills/module-pattern-selector.md',
-  '.ai-agent/skills/pattern-implementation-planner.md',
-  '.ai-agent/scenarios/complex.md',
-  '.ai-agent/scenarios/ddd.md',
-  '.ai-agent/scenarios/patterns.md',
-  '.ai-agent/skills/memory-recaller.md',
-  '.ai-agent/skills/memory-writer.md',
-  '.ai-agent/skills/experience-recorder.md',
-  '.ai-agent/skills/project-architecture-analyzer.md',
-  '.ai-agent/skills/architecture-on-demand.md',
-  '.ai-agent/skills/dataflow-on-demand.md',
-  '.ai-agent/skills/downloadable-skills-installer.md',
-  '.ai-agent/skills/architecture-impact-test-forecast.md',
-  '.ai-agent/skills/minimal-convergent-self-test.md',
-  '.ai-agent/skills/aafe-test-from-pr.md',
-  '.ai-agent/skills/tapd-submit-backfill.md',
-  '.ai-agent/skills/repo-submit.md',
-  '.ai-agent/skills/requirement-intake-analysis.md',
-  '.ai-agent/skills/workflow-mode.md',
-  '.ai-agent/rules/task-completion-impact.mdc',
-  '.ai-agent/rules/requirement-intake-analysis.mdc',
-  '.ai-agent/rules/tapd-submit-backfill.mdc',
-  '.ai-agent/rules/workflow-mode.mdc',
-  '.ai-agent/rules/new-file-license.mdc',
-  '.ai-agent/skills/knowledge-center-updater.md',
-  '.aafe.config.json'
+  '.aafe/runtime/skill-index.md',
+  '.aafe/runtime/runtime/engine.md',
+  '.aafe/runtime/runtime/router.yaml',
+  '.aafe/runtime/runtime/gates.yaml',
+  '.aafe/runtime/runtime/memory.md',
+  '.aafe/runtime/pipelines/feature.yaml',
+  '.aafe/runtime/pipelines/domain-feature.yaml',
+  '.aafe/runtime/pipelines/pattern-feature.yaml',
+  '.aafe/runtime/pipelines/memory-diagnosis.yaml',
+  '.aafe/runtime/skills/architect.md',
+  ...dddRuntimePaths('.aafe/runtime'),
+  ...patternRuntimePaths('.aafe/runtime'),
+  ...memoryDiagnosisRuntimePaths('.aafe/runtime'),
+  '.aafe/runtime/skills/pattern-interviewer.md',
+  '.aafe/runtime/skills/pattern-selector.md',
+  '.aafe/runtime/skills/module-pattern-selector.md',
+  '.aafe/runtime/skills/pattern-implementation-planner.md',
+  '.aafe/runtime/scenarios/complex.md',
+  '.aafe/runtime/scenarios/ddd.md',
+  '.aafe/runtime/scenarios/patterns.md',
+  '.aafe/runtime/skills/memory-recaller.md',
+  '.aafe/runtime/skills/memory-writer.md',
+  '.aafe/runtime/skills/experience-recorder.md',
+  '.aafe/runtime/skills/project-architecture-analyzer.md',
+  '.aafe/runtime/skills/architecture-on-demand.md',
+  '.aafe/runtime/skills/dataflow-on-demand.md',
+  '.aafe/runtime/skills/downloadable-skills-installer.md',
+  '.aafe/runtime/skills/architecture-impact-test-forecast.md',
+  '.aafe/runtime/skills/minimal-convergent-self-test.md',
+  '.aafe/runtime/skills/aafe-test-from-pr.md',
+  '.aafe/runtime/skills/tapd-submit-backfill.md',
+  '.aafe/runtime/skills/repo-submit.md',
+  '.aafe/runtime/skills/requirement-intake-analysis.md',
+  '.aafe/runtime/skills/workflow-mode.md',
+  '.aafe/runtime/rules/task-completion-impact.mdc',
+  '.aafe/runtime/rules/requirement-intake-analysis.mdc',
+  '.aafe/runtime/rules/tapd-submit-backfill.mdc',
+  '.aafe/runtime/rules/workflow-mode.mdc',
+  '.aafe/runtime/rules/new-file-license.mdc',
+  '.aafe/runtime/skills/knowledge-center-updater.md',
+  '.aafe/config.json'
 ];
 
 export async function doctorProject(root) {
   const missing = [];
-  const config = await safeRead(path.join(root, '.aafe.config.json'));
+  const config = await safeRead(path.join(root, '.aafe/config.json'));
   const projectConfig = parseJson(config);
   const layered = Boolean(projectConfig.workspace?.layeredEditors ?? projectConfig.workspace?.layeredCursor);
   const cursorLayout = resolveEditorPathsFromConfig(root, projectConfig, 'cursor');
   const files = [...requiredFiles];
   if (projectConfig.sdd?.enabled === true) {
-    files.push(...sddRuntimePaths('.ai-agent'));
+    files.push(...sddRuntimePaths('.aafe/runtime'));
   }
   if (projectConfig.editors?.includes('cursor')) {
     if (cursorLayout.layered) {
@@ -147,19 +147,19 @@ export async function doctorProject(root) {
   }
 
   const warnings = [];
-  const gates = await safeRead(path.join(root, '.ai-agent/runtime/gates.yaml'));
-  const router = await safeRead(path.join(root, '.ai-agent/runtime/router.yaml'));
-  const featurePipeline = await safeRead(path.join(root, '.ai-agent/pipelines/feature.yaml'));
-  const domainPipeline = await safeRead(path.join(root, '.ai-agent/pipelines/domain-feature.yaml'));
-  const patternPipeline = await safeRead(path.join(root, '.ai-agent/pipelines/pattern-feature.yaml'));
-  const skillIndex = await safeRead(path.join(root, '.ai-agent/skill-index.md'));
+  const gates = await safeRead(path.join(root, '.aafe/runtime/runtime/gates.yaml'));
+  const router = await safeRead(path.join(root, '.aafe/runtime/runtime/router.yaml'));
+  const featurePipeline = await safeRead(path.join(root, '.aafe/runtime/pipelines/feature.yaml'));
+  const domainPipeline = await safeRead(path.join(root, '.aafe/runtime/pipelines/domain-feature.yaml'));
+  const patternPipeline = await safeRead(path.join(root, '.aafe/runtime/pipelines/pattern-feature.yaml'));
+  const skillIndex = await safeRead(path.join(root, '.aafe/runtime/skill-index.md'));
   const cursorSkillRouter = await safeRead(cursorLayout.layered
     ? path.join(cursorLayout.paths.rulesDir, 'aafe-skill-router.mdc')
     : path.join(root, '.cursor/rules/aafe-skill-router.mdc'));
   const sessionStartHook = await safeRead(cursorLayout.layered
     ? path.join(cursorLayout.paths.hooksDir, 'aafe-session-start')
     : path.join(root, '.cursor/hooks/aafe-session-start'));
-  const hasProjectSkills = await isDirectory(path.join(root, '.ai-agent/project-skills'));
+  const hasProjectSkills = await isDirectory(path.join(root, '.aafe/runtime/project-skills'));
   const cursorSkillCopies = await listCursorSkillCopies(cursorLayout.layered ? cursorLayout.workspaceRoot : root, cursorLayout.layered ? cursorLayout.moduleName : null);
 
 
@@ -178,7 +178,7 @@ export async function doctorProject(root) {
   if (featurePipeline && /\bddd[-_]/.test(featurePipeline)) warnings.push('feature pipeline runs DDD skills unconditionally; DDD must be opt-in via the domain-feature pipeline');
   if (featurePipeline && !featurePipeline.includes('memory-recaller')) warnings.push('feature pipeline does not recall project memory');
   if (config && !config.includes('project-architecture')) warnings.push('project architecture index is not documented in generated memory config');
-  if (config && !config.includes('"skills"')) warnings.push('downloadable skills config is not documented in .aafe.config.json');
+  if (config && !config.includes('"skills"')) warnings.push('downloadable skills config is not documented in .aafe/config.json');
   // Also inverted. Pattern skills in the generic feature pipeline mean every
   // ordinary feature gets a design-pattern analysis nobody asked for.
   if (featurePipeline && /\bpattern[-_]/.test(featurePipeline)) warnings.push('feature pipeline runs design-pattern skills unconditionally; patterns must be opt-in via the pattern-feature pipeline');
@@ -192,25 +192,25 @@ export async function doctorProject(root) {
   if (patternPipeline && !patternPipeline.includes('pattern-composer')) warnings.push('pattern pipeline does not compose patterns; it will produce single-pattern answers');
   if (patternPipeline && !patternPipeline.includes('pattern-anti-pattern-audit')) warnings.push('pattern pipeline does not audit its own composition for anti-patterns');
   if (config && !config.includes('"memory"')) warnings.push('memory config is not enabled');
-  if (projectConfig.editors?.includes('cursor') && !projectConfig.hooks?.enabled) warnings.push('Cursor hooks are not enabled in .aafe.config.json');
-  if (hasProjectSkills && !skillIndex) warnings.push('project-skills/ exists but .ai-agent/skill-index.md is missing; project knowledge has no generated router');
+  if (projectConfig.editors?.includes('cursor') && !projectConfig.hooks?.enabled) warnings.push('Cursor hooks are not enabled in .aafe/config.json');
+  if (hasProjectSkills && !skillIndex) warnings.push('project-skills/ exists but .aafe/runtime/skill-index.md is missing; project knowledge has no generated router');
   const projectKnowledgeEnabled = projectConfig.projectKnowledge?.enabled !== false;
-  const projectEntry = projectConfig.projectKnowledge?.entry ?? '.ai-agent/project.md';
-  const projectSkillsPath = projectConfig.projectKnowledge?.skillsPath ?? '.ai-agent/project-skills';
+  const projectEntry = projectConfig.projectKnowledge?.entry ?? '.aafe/runtime/project.md';
+  const projectSkillsPath = projectConfig.projectKnowledge?.skillsPath ?? '.aafe/runtime/project-skills';
   if (projectKnowledgeEnabled && !(await exists(path.join(root, projectEntry)))) {
     warnings.push(`${projectEntry} is missing; run aafe init or aafe update to seed project-owned knowledge entry`);
   }
   if (projectKnowledgeEnabled && !(await isDirectory(path.join(root, projectSkillsPath)))) {
     warnings.push(`${projectSkillsPath}/ is missing; run aafe init or aafe update to seed project-skills`);
   }
-  if (skillIndex && !skillIndex.includes('On-demand project skill loading')) warnings.push('.ai-agent/skill-index.md does not look like the index-on-demand router');
+  if (skillIndex && !skillIndex.includes('On-demand project skill loading')) warnings.push('.aafe/runtime/skill-index.md does not look like the index-on-demand router');
   const cursorNativeSkill = await safeRead(cursorLayout.layered
     ? path.join(cursorLayout.paths.skillsDir, 'aafe-runtime', 'SKILL.md')
     : path.join(root, '.cursor/skills/aafe-runtime/SKILL.md'));
   if (projectConfig.editors?.includes('cursor') && !cursorSkillRouter) warnings.push('Cursor skill router rule is missing; Cursor may not automatically enter project skill index');
   if (projectConfig.editors?.includes('cursor') && cursorNativeSkill && !cursorNativeSkill.startsWith('---\nname:')) warnings.push('Cursor native skill entry lacks standard SKILL.md frontmatter');
   if (projectConfig.editors?.includes('cursor') && cursorSkillRouter && !cursorSkillRouter.includes('alwaysApply: true')) warnings.push('Cursor skill router is not alwaysApply; project skill index may not auto-load');
-  if (cursorSkillCopies.length) warnings.push('.cursor/skills contains non-ENTRY skill copies (' + cursorSkillCopies.join(', ') + '); keep project knowledge only in .ai-agent');
+  if (cursorSkillCopies.length) warnings.push('.cursor/skills contains non-ENTRY skill copies (' + cursorSkillCopies.join(', ') + '); keep project knowledge only in .aafe/runtime');
   if (cursorLayout.layered && (await exists(path.join(root, '.cursor')))) {
     warnings.push('install-dir .cursor still exists; editor adapters should live at workspace root. Run aafe update --migrate-editors.');
   }
@@ -219,11 +219,11 @@ export async function doctorProject(root) {
   }
   if (cursorLayout.layered && projectConfig.workspace?.hasWorkspaceRootAiAgent !== false) {
     const workspaceRoot = cursorLayout.workspaceRoot;
-    if (await isDirectory(path.join(workspaceRoot, '.ai-agent'))) {
-      warnings.push('workspace root contains .ai-agent; keep runtime knowledge in install dir to avoid monorepo pollution.');
+    if (await isDirectory(path.join(workspaceRoot, '.aafe/runtime'))) {
+      warnings.push('workspace root contains .aafe/runtime; keep runtime knowledge in install dir to avoid monorepo pollution.');
     }
-    if (await isDirectory(path.join(workspaceRoot, '.docs'))) {
-      warnings.push('workspace root contains .docs; keep module docs in install dir unless this repo intentionally shares root docs.');
+    if (await isDirectory(path.join(workspaceRoot, '.aafe/docs'))) {
+      warnings.push('workspace root contains .aafe/docs; keep module docs in install dir unless this repo intentionally shares root docs.');
     }
   }
   if (projectConfig.workspace?.layeredEditors && !cursorLayout.layered) {
@@ -232,35 +232,35 @@ export async function doctorProject(root) {
   if (sessionStartHook && (sessionStartHook.includes('<AAFE_RUNTIME>') || sessionStartHook.includes('runtime/engine.md') || sessionStartHook.includes('runtime/router.yaml') || sessionStartHook.includes('runtime/gates.yaml'))) warnings.push('sessionStart hook still injects runtime file contents; use short AAFE_SKILL_ROUTER context instead');
   if (projectConfig.projectKnowledge && projectConfig.projectKnowledge.loadMode !== 'index-on-demand') warnings.push('projectKnowledge.loadMode should be index-on-demand');
   if ((projectConfig.editors?.length ?? 0) > 1 && projectConfig.projectKnowledge?.loadMode !== 'index-on-demand') warnings.push('multiple editors are enabled but projectKnowledge.loadMode is not index-on-demand');
-  if (config && !config.includes('"analyze"')) warnings.push('analyze config block is missing in .aafe.config.json; run aafe update to add output/llm defaults');
+  if (config && !config.includes('"analyze"')) warnings.push('analyze config block is missing in .aafe/config.json; run aafe update to add output/llm defaults');
   if (isE2eEnabled(projectConfig.e2e)) {
     const playwright = await inspectPlaywrightSetup(root);
     if (playwright.missing) {
       warnings.push('e2e.enabled is true but playwright is not installed; run `aafe e2e install --yes`');
     }
   }
-  if (skillIndex && !skillIndex.includes('architecture-on-demand')) warnings.push('.ai-agent/skill-index.md does not mention architecture-on-demand loading');
-  if (skillIndex && !skillIndex.includes('workflow-mode')) warnings.push('.ai-agent/skill-index.md does not mention workflow-mode; run aafe update');
+  if (skillIndex && !skillIndex.includes('architecture-on-demand')) warnings.push('.aafe/runtime/skill-index.md does not mention architecture-on-demand loading');
+  if (skillIndex && !skillIndex.includes('workflow-mode')) warnings.push('.aafe/runtime/skill-index.md does not mention workflow-mode; run aafe update');
   if (projectConfig.sdd?.enabled === true) {
     if (projectConfig.sdd.schema && projectConfig.sdd.schema !== 'spec-driven') {
       warnings.push(`sdd.schema "${projectConfig.sdd.schema}" is not supported by the core runtime; use "spec-driven"`);
     }
-    const sddRoot = path.resolve(root, projectConfig.sdd.root ?? 'openspec');
+    const sddRoot = path.resolve(root, projectConfig.sdd.root ?? '.aafe/sdd');
     if (sddRoot !== root && !sddRoot.startsWith(`${path.resolve(root)}${path.sep}`)) {
       warnings.push('sdd.root must stay inside the project root');
     }
-    if (skillIndex && !skillIndex.includes('.ai-agent/sdd/SKILL.md')) {
-      warnings.push('.ai-agent/skill-index.md does not mention the SDD source of truth; run aafe update');
+    if (skillIndex && !skillIndex.includes('.aafe/runtime/sdd/SKILL.md')) {
+      warnings.push('.aafe/runtime/skill-index.md does not mention the SDD source of truth; run aafe update');
     }
   }
   if (skillIndex && /npx uitest|@aafe\/ai-test/.test(skillIndex) && !skillIndex.includes('Do not install or run')) {
-    warnings.push('.ai-agent/skill-index.md still points at uitest; run aafe update so PR E2E uses aafe test --pr');
+    warnings.push('.aafe/runtime/skill-index.md still points at uitest; run aafe update so PR E2E uses aafe test --pr');
   }
   const uitestLeftovers = await collectUitestAdapterChanges(root);
   if (uitestLeftovers.length) {
     warnings.push(`leftover uitest Cursor adapters (${uitestLeftovers.map((item) => item.from).join(', ')}); run aafe migrate. Do not install uitest — use aafe test --pr`);
   }
-  const analyzeOutput = projectConfig.analyze?.output ?? projectConfig.analyze?.docsOut ?? '.aafe';
+  const analyzeOutput = projectConfig.analyze?.output ?? projectConfig.analyze?.docsOut ?? '.aafe/analyze';
   if (await exists(path.join(root, analyzeOutput)) && !(await exists(path.join(root, analyzeOutput, 'manifest.json')))) {
     warnings.push(`${analyzeOutput} exists but manifest.json is missing; re-run aafe analyze`);
   }

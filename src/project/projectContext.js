@@ -2,16 +2,16 @@ import { access, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const PROJECT_MARKERS = Object.freeze([
-  '.aafe.config.json',
-  '.aafe.agents.json',
+  '.aafe/config.json',
+  '.aafe/agents.json',
   '.aafe',
-  '.ai-agent',
+  '.aafe/runtime',
   'package.json',
   '.git'
 ]);
 
-const RULE_DIRS = Object.freeze(['.aafe/rules', '.ai-agent/rules', '.cursor/rules', '.codebuddy/rules']);
-const SKILL_DIRS = Object.freeze(['.aafe/skills', '.ai-agent/project-skills', '.ai-agent/skills', '.cursor/skills', '.codebuddy/skills']);
+const RULE_DIRS = Object.freeze(['.aafe/rules', '.aafe/runtime/rules', '.cursor/rules', '.codebuddy/rules']);
+const SKILL_DIRS = Object.freeze(['.aafe/skills', '.aafe/runtime/project-skills', '.aafe/runtime/skills', '.cursor/skills', '.codebuddy/skills']);
 const HOSTS = Object.freeze(['cursor', 'codebuddy', 'openclaw', 'hermes', 'cli']);
 const MAX_INSTRUCTION_CHARS = 12000;
 
@@ -43,7 +43,7 @@ export async function discoverProjectContext(start = process.cwd(), options = {}
     rules: flattenEntries(layers, 'rules'),
     skills: flattenEntries(layers, 'skills'),
     configFiles: [...new Set(layers.flatMap((layer) => layer.configFiles))],
-    precedence: 'project > workspace; within a layer .aafe > .ai-agent > editor'
+    precedence: 'project > workspace; within a layer .aafe > .aafe/runtime > editor'
   };
 
   context.activation = buildActivation(context);
@@ -92,7 +92,7 @@ async function discoverLayer(base, projectRoot, options) {
   const rules = await discoverEntries(base, RULE_DIRS, 'rule', projectRoot, options);
   const skills = await discoverEntries(base, SKILL_DIRS, 'skill', projectRoot, options);
   const configFiles = [];
-  for (const file of ['.aafe.config.json', '.aafe.agents.json']) {
+  for (const file of ['.aafe/config.json', '.aafe/agents.json']) {
     const absolute = path.join(base, file);
     if (await exists(absolute)) configFiles.push(relativeSafe(projectRoot, absolute));
   }

@@ -44,11 +44,11 @@
 
 ## 5. 项目内 Runtime 结构
 
-- .ai-agent/runtime：engine、router、gates、protocol、memory
-- .ai-agent/skills：架构、DDD、模式、批判、经验沉淀
-- .ai-agent/pipelines：feature、domain-feature、pattern-feature、graph-feature
-- .ai-agent/scenarios：complex、ddd、patterns、graph、workflow
-- .ai-agent/memory：设计、组件、约定、决策、经验、架构索引
+- .aafe/runtime/runtime：engine、router、gates、protocol、memory
+- .aafe/runtime/skills：架构、DDD、模式、批判、经验沉淀
+- .aafe/runtime/pipelines：feature、domain-feature、pattern-feature、graph-feature
+- .aafe/runtime/scenarios：complex、ddd、patterns、graph、workflow
+- .aafe/runtime/memory：设计、组件、约定、决策、经验、架构索引
 
 ---
 
@@ -161,7 +161,7 @@
 ## 16. GitHub SKILLS vs npm CLI
 
 - GitHub SKILLS：给 Agent / AI 工具下载协作能力
-- npm CLI：给业务项目初始化 .ai-agent Runtime
+- npm CLI：给业务项目初始化 .aafe/runtime Runtime
 - aafe skills 只用于 Agent SKILLS 下载
 - aafe init/update/analyze/doctor 只用于项目内 Runtime
 - 两条链路互不替代，避免配置污染

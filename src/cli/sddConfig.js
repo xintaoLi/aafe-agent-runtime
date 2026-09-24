@@ -24,7 +24,7 @@ const DISABLED = new Set(['0', 'false', 'no', 'off', 'disabled', '关闭', '禁�
 export function defaultSDDConfig() {
   return {
     enabled: true,
-    root: 'openspec',
+    root: '.aafe/sdd',
     schema: 'spec-driven',
     approvalRequired: true
   };

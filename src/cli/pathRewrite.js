@@ -10,10 +10,10 @@ export function createMigrationRewriteContext(moduleName, moduleRelativePath) {
     moduleName,
     moduleRelativePath: layered ? moduleRelativePath : '.',
     layered,
-    agentPrefix: layered ? `${moduleRelativePath}/.ai-agent` : '.ai-agent',
-    configPath: layered ? `${moduleRelativePath}/.aafe.config.json` : '.aafe.config.json',
-    docsPath: layered ? `${moduleRelativePath}/.docs` : '.docs',
-    analyzeDocsPath: layered ? `${moduleRelativePath}/.ai-agent/.docs` : '.ai-agent/.docs',
+    agentPrefix: layered ? `${moduleRelativePath}/.aafe/runtime` : '.aafe/runtime',
+    configPath: layered ? `${moduleRelativePath}/.aafe/config.json` : '.aafe/config.json',
+    docsPath: layered ? `${moduleRelativePath}/.aafe/docs` : '.aafe/docs',
+    analyzeDocsPath: layered ? `${moduleRelativePath}/.aafe/docs` : '.aafe/docs',
     cursorRulesPrefix: `.cursor/rules/${moduleName}`,
     cursorSkillsPrefix: `.cursor/skills/${moduleName}`,
     cursorHooksPrefix: `.cursor/hooks/${moduleName}`,
@@ -52,25 +52,25 @@ export function rewriteMigratedContent(content, ctx, fileRelPath = '') {
 function rewriteRelativeInstallPaths(content, ctx) {
   let next = content;
 
-  next = next.replace(/(?:\.\.\/|\.\/)+\.ai-agent/g, ctx.agentPrefix);
-  next = next.replace(/(?:\.\.\/|\.\/)+\.aafe\.config\.json/g, ctx.configPath);
-  next = next.replace(/(?:\.\.\/|\.\/)+\.docs(?=\/|[`'"\s]|$)/g, ctx.docsPath);
+  next = next.replace(/(?:\.\.\/|\.\/)+\.aafe\/runtime/g, ctx.agentPrefix);
+  next = next.replace(/(?:\.\.\/|\.\/)+(?:\.aafe\/config\.json|\.aafe\.config\.json)/g, ctx.configPath);
+  next = next.replace(/(?:\.\.\/|\.\/)+\.aafe\/docs(?=\/|[`'"\s]|$)/g, ctx.docsPath);
 
   return next;
 }
 
 function rewriteConfigPaths(content, ctx) {
-  return replaceBareToken(content, '.aafe.config.json', ctx.configPath, ctx);
+  return replaceBareToken(content, '.aafe/config.json', ctx.configPath, ctx);
 }
 
 function rewriteDocsPaths(content, ctx) {
-  // Only rewrite install-relative `.docs` references, not prose like "based on .docs".
+  // Only rewrite install-relative `.aafe/docs` references, not prose like "based on .aafe/docs".
   return content
-    .replace(/(?<![A-Za-z0-9_./-])\.docs\//g, (match, offset, whole) => {
+    .replace(/(?<![A-Za-z0-9_./-])\.aafe\/docs\//g, (match, offset, whole) => {
       if (isAlreadyModulePrefixed(whole, offset, ctx.moduleRelativePath)) return match;
       return `${ctx.docsPath}/`;
     })
-    .replace(/(?<![A-Za-z0-9_./-])\.docs(?=`)/g, (match, offset, whole) => {
+    .replace(/(?<![A-Za-z0-9_./-])\.aafe\/docs(?=`)/g, (match, offset, whole) => {
       if (isAlreadyModulePrefixed(whole, offset, ctx.moduleRelativePath)) return match;
       return ctx.docsPath;
     });
@@ -140,7 +140,7 @@ function rewriteRelativeCursorPaths(content, ctx) {
 }
 
 function rewriteAgentPaths(content, ctx) {
-  return replaceBareToken(content, '.ai-agent', ctx.agentPrefix, ctx);
+  return replaceBareToken(content, '.aafe/runtime', ctx.agentPrefix, ctx);
 }
 
 function replaceBareToken(content, token, replacement, ctx) {

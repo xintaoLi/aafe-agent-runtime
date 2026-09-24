@@ -7,12 +7,12 @@ alwaysApply: true
 
 Source of truth:
 
-1. Gate rule: `.ai-agent/frontend-engineering/rules/pattern-gate.md`
-2. Composition rule: `.ai-agent/frontend-engineering/rules/pattern-composition.md`
-3. Pack entry: `.ai-agent/frontend-engineering/SKILL.md`
+1. Gate rule: `.aafe/runtime/frontend-engineering/rules/pattern-gate.md`
+2. Composition rule: `.aafe/runtime/frontend-engineering/rules/pattern-composition.md`
+3. Pack entry: `.aafe/runtime/frontend-engineering/SKILL.md`
 
 **Design patterns are opt-in.** 在用户明确表达设计模式意图之前，不要读取
-`.ai-agent/frontend-engineering/` 下的任何其他文件。
+`.aafe/runtime/frontend-engineering/` 下的任何其他文件。
 
 - 判定：`aafe pattern gate "<request>"` → enabled / disabled / ambiguous
 - disabled → 按普通任务处理，不做模式识别、选型与组合

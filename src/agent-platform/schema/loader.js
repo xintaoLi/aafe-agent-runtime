@@ -27,7 +27,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
  * (AGENTS.SCHEMA §12, §16).
  *
  * Everything is addressed by reference, never imported by a hard-coded path, so
- * a project can override any builtin contract from `.aafe.agents.json` without
+ * a project can override any builtin contract from `.aafe/agents.json` without
  * forking the runtime.
  *
  * Reference forms:

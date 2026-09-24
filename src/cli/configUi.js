@@ -20,7 +20,7 @@
 
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveAgentModeConfig } from './agentMode.js';
@@ -32,7 +32,7 @@ import { resolveRepoConfig, stripLegacyE2eRepoTokens } from './repoConfig.js';
 import { defaultTapdConfigTemplate } from './tapdConfig.js';
 import { DEFAULT_E2E_CONFIG } from '../testing/e2e/config.js';
 
-const CONFIG_FILE = '.aafe.config.json';
+const CONFIG_FILE = '.aafe/config.json';
 const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_PORT = 4318;
 const HTML_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'config-ui', 'index.html');
@@ -254,6 +254,7 @@ export async function readProjectConfigFile(root) {
 
 export async function writeProjectConfigFile(root, config) {
   const file = path.join(root, CONFIG_FILE);
+  await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, `${JSON.stringify(config, null, 2)}\n`);
   return file;
 }
@@ -357,7 +358,7 @@ function emptyToNull(value) {
 function printConfigUiHelp() {
   console.log(`aafe config
 
-Start a local visual UI for AAFE CLI config (.aafe.config.json).
+Start a local visual UI for AAFE CLI config (.aafe/config.json).
 
   aafe config
   aafe ui

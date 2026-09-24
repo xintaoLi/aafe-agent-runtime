@@ -25,7 +25,7 @@ import path from 'node:path';
  * Write analyze artifacts under docsOut with merge / force / skip-existing semantics.
  */
 export async function writeAnalyzeDocs(root, payload, options = {}) {
-  const docsOut = options.docsOut ?? '.ai-agent/.docs';
+  const docsOut = options.docsOut ?? '.aafe/docs';
   const docsAbs = path.join(root, docsOut);
   const writes = {};
 
@@ -136,8 +136,8 @@ This directory is produced by \`aafe analyze\`. It stores entry discovery, AST-d
 
 ## On-demand skills
 
-- \`.ai-agent/skills/architecture-on-demand.md\`
-- \`.ai-agent/skills/dataflow-on-demand.md\`
+- \`.aafe/runtime/skills/architecture-on-demand.md\`
+- \`.aafe/runtime/skills/dataflow-on-demand.md\`
 
 Do not eagerly read every file under \`${docsOut}/architecture/modules\` or \`${docsOut}/dataflow/modules\`.
 `;
@@ -148,7 +148,7 @@ function renderLlmReadme() {
 
 Deterministic AST facts under \`facts/\` are the source of truth today.
 
-When an LLM API is configured via \`.aafe.config.json\`:
+When an LLM API is configured via \`.aafe/config.json\`:
 
 \`\`\`json
 {

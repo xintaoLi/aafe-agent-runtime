@@ -279,7 +279,7 @@ await assert.rejects(
   /wecom-bot-credentials-missing/
 );
 const tmp = await mkdtemp(path.join(os.tmpdir(), 'aafe-wecom-'));
-await writeFile(path.join(tmp, '.aafe.config.json'), JSON.stringify({
+await writeFile(path.join(tmp, '.aafe/config.json'), JSON.stringify({
   agent: { repository: 'owner/repo', model: 'composer-2.5', manager: { output: '.aafe' } }
 }), 'utf8');
 const config = await loadWeComBotConfig({
@@ -3738,7 +3738,7 @@ assert.equal(
 );
 
 const projectTapdOff = await mkdtemp(path.join(os.tmpdir(), 'aafe-wecom-tapd-'));
-await writeFile(path.join(projectTapdOff, '.aafe.config.json'), JSON.stringify({
+await writeFile(path.join(projectTapdOff, '.aafe/config.json'), JSON.stringify({
   tapd: { enabled: false, pr_field: 'custom_field_pr' },
   agent: { repository: 'owner/repo' }
 }), 'utf8');

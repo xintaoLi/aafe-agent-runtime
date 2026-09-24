@@ -1,12 +1,12 @@
 import { workflowModeGatePreamble, workflowModeSkillNote } from './workflowModeRules.js';
 
 export function taskCompletionImpactRuleMdc(ctx = {}) {
-  // Editor adapters are thin pointers; detailed protocol lives in `.ai-agent/rules/` + skills.
+  // Editor adapters are thin pointers; detailed protocol lives in `.aafe/runtime/rules/` + skills.
   return taskCompletionImpactPointerRuleMdc(ctx);
 }
 
 export function taskCompletionImpactPointerRuleMdc(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   const moduleName = ctx.moduleName ?? 'module';
   const moduleGlob = ctx.moduleGlob;
   const header = moduleGlob
@@ -31,7 +31,7 @@ UI/路由自测走 \`aafe test --diff\`；浏览器 MCP 仅当 E2E blocked。MCP
 }
 
 export function taskCompletionImpactProjectRuleMdc(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   return `---
 description: 代码变更任务完成后先评估改进空间，再条件询问影响分析与自测；自测后按 TAPD 关联进入 Commit/PR/回填。
 alwaysApply: true
@@ -41,7 +41,7 @@ ${taskCompletionImpactProjectRuleBody(agentPrefix)}
 `;
 }
 
-function taskCompletionImpactProjectRuleBody(agentPrefix = '.ai-agent') {
+function taskCompletionImpactProjectRuleBody(agentPrefix = '.aafe/runtime') {
   return `# Task Completion Impact & Self-Test
 
 ${workflowModeGatePreamble(agentPrefix)}
@@ -105,7 +105,7 @@ ${workflowModeGatePreamble(agentPrefix)}
 
 自测（或用户明确跳过）结束后：
 
-1. **ask** 询问是否 Commit；**autonomous** 按 \`workflow-mode.md\` 判定。同意 / proceed 则按 \`.aafe.config.json\` → \`submit.cli\`（\`git\` 默认 / \`gtm\`）执行 Commit，并在 Commit 成功后继续尝试 PR（见 \`tapd-submit-backfill\` Phase D）。
+1. **ask** 询问是否 Commit；**autonomous** 按 \`workflow-mode.md\` 判定。同意 / proceed 则按 \`.aafe/config.json\` → \`submit.cli\`（\`git\` 默认 / \`gtm\`）执行 Commit，并在 Commit 成功后继续尝试 PR（见 \`tapd-submit-backfill\` Phase D）。
 2. PR 成功则记录 \`pr_url\`，继续进入 TAPD 回填门禁；PR 失败只报告原因，不阻断后续 TAPD 回填判断。
 3. **仅当任务过程中有关联 TAPD 单**且 \`tapd.enabled\` → **ask** 询问是否回填 / **autonomous** 自行判定；同意后追加评论、写入 PR 字段（如配置）并按状态映射逐步流转到 doing；**无 TAPD 关联则跳过回填**
 
@@ -115,7 +115,7 @@ ${workflowModeGatePreamble(agentPrefix)}
 }
 
 export function taskCompletionImpactRuleSection(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   return [
     '## AAFE 任务完成影响分析与测试（条件触发）',
     '',
@@ -132,7 +132,7 @@ export function taskCompletionImpactRuleSection(ctx = {}) {
   ].join('\n');
 }
 
-export function architectureImpactTestForecastSkillContent(agentPrefix = '.ai-agent') {
+export function architectureImpactTestForecastSkillContent(agentPrefix = '.aafe/runtime') {
   const prefix = normalizeAgentPrefix(agentPrefix);
   return `# Skill: Architecture Impact and Test Forecast
 
@@ -150,7 +150,7 @@ Next skill for execution: \`minimal-convergent-self-test.md\`.
 
 1. Read the target project's \`${prefix}/skills/knowledge-center-architecture.md\` when present.
 2. Read \`${prefix}/memory/knowledge-center-architecture.md\` when present.
-3. Read relevant \`.docs\` architecture documents and Mermaid diagrams.
+3. Read relevant \`.aafe/docs\` architecture documents and Mermaid diagrams.
 4. Map **current task changed files only** to modules, routes, components, stores, APIs, workers, storage, flows and tests.
 5. If requirement intake produced \`figma_design_context\` / \`figma_ui_constraints\`, read them before narrowing UI impact; use Figma MCP evidence instead of guessing visual details.
 
@@ -161,7 +161,7 @@ Produce:
 - **直接影响**：changed files, modules, routes, components, stores, APIs, hooks
 - **间接影响**：callers, dependents, shared layers, downstream data flow
 - **潜在影响**：auth guards, cache, Worker, IndexedDB, compatibility, degradation paths
-- **架构关系依据**：.docs paths, diagram refs, source evidence
+- **架构关系依据**：.aafe/docs paths, diagram refs, source evidence
 - **Figma 设计依据（若有）**：design context, screenshot, resourceMap, local component/style mapping, design deviations
 - **影响分类标签**（供自测收敛）：\`logic\` | \`store\` | \`api\` | \`ui\` | \`mixed\`
 
@@ -225,7 +225,7 @@ Collect \`test_results\`（及 UI 时的 \`ui_test_paths\`）from that skill.
 
 - unverified_risks
 - items needing manual QA or authorized UI run
-- architecture conflicts between .docs and code
+- architecture conflicts between .aafe/docs and code
 
 ## Output template
 
@@ -271,7 +271,7 @@ logic | store | api | ui | mixed
 `;
 }
 
-export function minimalConvergentSelfTestSkillContent(agentPrefix = '.ai-agent') {
+export function minimalConvergentSelfTestSkillContent(agentPrefix = '.aafe/runtime') {
   const prefix = normalizeAgentPrefix(agentPrefix);
   return `# Skill: Minimal Convergent Self-Test
 
@@ -309,7 +309,7 @@ Rules:
 当 Step 0 判定为 e2e / ui 时：
 
 1. 执行 \`aafe test --diff\`（\`aafe\` 不在 PATH 时用 \`node_modules/.bin/aafe\`）。若有 \`figma_ui_constraints\`，将其作为用例收敛依据：视觉断言必须覆盖关键 node-id、尺寸/间距/颜色/字体/资源/状态。
-2. 要 \`--run\` 但没有本次 URL：在对话里询问完整被测地址并**等待用户输入**。测试地址每次可能不同，不要写入 \`.aafe.config.json\` \`e2e.baseUrl\`，不要用环境变量凑合，**禁止**填 \`http://localhost:8080\`。
+2. 要 \`--run\` 但没有本次 URL：在对话里询问完整被测地址并**等待用户输入**。测试地址每次可能不同，不要写入 \`.aafe/config.json\` \`e2e.baseUrl\`，不要用环境变量凑合，**禁止**填 \`http://localhost:8080\`。
 3. 用户给出地址后：若含 \`#\` 或查询参数，先确认 A（目标页）/ B（仅 origin）/ C（提取参数拼到变更路由），再 \`aafe test --diff --run --base-url=<用户输入的 URL> --url-role=target|origin|template\`。
 4. CLI 若返回 \`needInput: "baseUrl"\` 或 \`needInput: "urlRole"\`：必须停下来问用户，禁止自行编造 URL 或改去装 uitest。
 5. 只引用统一报告 \`.aafe/e2e/reports/<runId>/{report.json,index.html}\`。
@@ -319,7 +319,7 @@ Rules:
 
 ## Step 1 — Ensure test directory
 
-Path: install-root \`test/\`（与 \`.aafe.config.json\` / \`.ai-agent\` 同级；无则创建）。
+Path: install-root \`test/\`（与 \`.aafe/config.json\` / \`.aafe/runtime\` 同级；无则创建）。
 
 Suggested layout:
 
@@ -471,6 +471,6 @@ Hard rules:
 `;
 }
 
-function normalizeAgentPrefix(agentPrefix = '.ai-agent') {
-  return agentPrefix.startsWith('.') || agentPrefix.includes('/') ? agentPrefix : '.ai-agent';
+function normalizeAgentPrefix(agentPrefix = '.aafe/runtime') {
+  return agentPrefix.startsWith('.') || agentPrefix.includes('/') ? agentPrefix : '.aafe/runtime';
 }

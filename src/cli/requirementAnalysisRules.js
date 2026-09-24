@@ -5,7 +5,7 @@ export function requirementIntakeRuleMdc(ctx = {}) {
 }
 
 export function requirementIntakePointerRuleMdc(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   const moduleName = ctx.moduleName ?? 'module';
   const moduleGlob = ctx.moduleGlob;
   const header = moduleGlob
@@ -28,7 +28,7 @@ Do not duplicate project knowledge here.
 }
 
 export function requirementIntakeProjectRuleMdc(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   return `---
 description: 拿到具体需求后必须先关闭分支决策，再做需求澄清、历史检索、代码范围与根因分析；大规模变更需确认切换 Plan 模式。
 alwaysApply: true
@@ -38,7 +38,7 @@ ${requirementIntakeProjectRuleBody(agentPrefix)}
 `;
 }
 
-function requirementIntakeProjectRuleBody(agentPrefix = '.ai-agent') {
+function requirementIntakeProjectRuleBody(agentPrefix = '.aafe/runtime') {
   return `# Requirement Intake & Analysis
 
 ${workflowModeGatePreamble(agentPrefix)}
@@ -103,7 +103,7 @@ ${workflowModeGatePreamble(agentPrefix)}
 
 1. Read \`${agentPrefix}/skills/memory-recaller.md\`
 2. 检索 \`${agentPrefix}/memory/experience.md\`、\`${agentPrefix}/memory/learnings.jsonl\`、相关 topic memory
-3. 可选：项目 \`.docs\`、Knowledge Center、TAPD 评论历史（若 MCP 可查）
+3. 可选：项目 \`.aafe/docs\`、Knowledge Center、TAPD 评论历史（若 MCP 可查）
 
 输出：
 
@@ -173,7 +173,7 @@ ${workflowModeGatePreamble(agentPrefix)}
 }
 
 export function requirementIntakeRuleSection(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   return [
     '## AAFE 需求分析阶段（Requirement Intake）',
     '',
@@ -190,7 +190,7 @@ export function requirementIntakeRuleSection(ctx = {}) {
   ].join('\n');
 }
 
-export function requirementIntakeAnalysisSkillContent(agentPrefix = '.ai-agent') {
+export function requirementIntakeAnalysisSkillContent(agentPrefix = '.aafe/runtime') {
   const prefix = normalizeAgentPrefix(agentPrefix);
   return `# Skill: Requirement Intake & Analysis
 
@@ -304,7 +304,7 @@ Close each AMB with \`resolution\` text in output.
    - \`${prefix}/memory/experience.md\`
    - \`${prefix}/memory/learnings.jsonl\`
    - \`${prefix}/memory/decisions.md\`, topic files if relevant
-   - Optional: \`.docs\`, TAPD comments (MCP)
+   - Optional: \`.aafe/docs\`, TAPD comments (MCP)
 
 Output \`history_hits\`:
 
@@ -441,6 +441,6 @@ direct fix | plan mode | blocked (waiting user)
 `;
 }
 
-function normalizeAgentPrefix(agentPrefix = '.ai-agent') {
-  return agentPrefix.startsWith('.') || agentPrefix.includes('/') ? agentPrefix : '.ai-agent';
+function normalizeAgentPrefix(agentPrefix = '.aafe/runtime') {
+  return agentPrefix.startsWith('.') || agentPrefix.includes('/') ? agentPrefix : '.aafe/runtime';
 }

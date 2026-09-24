@@ -33,6 +33,7 @@ import { prepareE2eAuth, saveAuthState } from '../src/testing/e2e/auth.js';
 import { buildE2ePromptSection } from '../src/agent-platform/tasks/TaskManager.js';
 
 const root = await mkdtemp(path.join(os.tmpdir(), 'aafe-mcp-auth-'));
+await mkdir(path.join(root, '.aafe'), { recursive: true });
 const cookie = 'fake%24token%3D_exact';
 let calls = 0, rejectCookie = false, publicPage = false, toolError = false;
 const server = http.createServer(async (req, res) => {
@@ -77,7 +78,7 @@ const project = {
   } } },
   e2e: { auth: { readySelector: '#ready', verifyTimeoutMs: 1000 } }
 };
-const save = () => writeFile(path.join(root, '.aafe.config.json'), JSON.stringify(project));
+const save = () => writeFile(path.join(root, '.aafe/config.json'), JSON.stringify(project));
 try {
   await save();
   const config = await loadE2eConfig(root, null, { baseUrl: origin + '/app', urlRole: 'target' });

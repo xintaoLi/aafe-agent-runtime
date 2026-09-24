@@ -38,7 +38,7 @@ export function blueKingLicenseBodyLines() {
   return [...LICENSE_BODY_LINES];
 }
 
-export function fileLicenseMemoryPath(agentPrefix = '.ai-agent') {
+export function fileLicenseMemoryPath(agentPrefix = '.aafe/runtime') {
   return `${agentPrefix.replace(/\/$/, '')}/${FILE_LICENSE_MEMORY_RELATIVE}`;
 }
 
@@ -470,7 +470,7 @@ export function fileLicenseRuleMdc(ctx = {}) {
 }
 
 export function fileLicensePointerRuleMdc(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   const moduleName = ctx.moduleName ?? 'module';
   const moduleGlob = ctx.moduleGlob;
   const header = moduleGlob
@@ -490,7 +490,7 @@ Source of truth:
 }
 
 export function fileLicenseProjectRuleMdc(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   return `---
 description: 新增文件加蓝鲸 License；修改时用 aafe license 本地检查/更新（禁止 AI 读 memory）。
 alwaysApply: true
@@ -501,7 +501,7 @@ ${fileLicenseProjectRuleBody(agentPrefix)}
 }
 
 export function fileLicenseRuleSection(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   return [
     '## AAFE 文件 License',
     '',
@@ -514,7 +514,7 @@ export function fileLicenseRuleSection(ctx = {}) {
   ].join('\n');
 }
 
-function fileLicenseProjectRuleBody(agentPrefix = '.ai-agent') {
+function fileLicenseProjectRuleBody(agentPrefix = '.aafe/runtime') {
   const memoryPath = fileLicenseMemoryPath(agentPrefix);
   return `# File License Header（BlueKing / 蓝鲸）
 

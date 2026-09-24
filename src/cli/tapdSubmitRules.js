@@ -2,12 +2,12 @@ import { repoPrApplySkillSection } from './repoConfig.js';
 import { workflowModeGatePreamble, workflowModeSkillNote } from './workflowModeRules.js';
 
 export function tapdSubmitRuleMdc(ctx = {}) {
-  // Editor adapters are thin pointers; detailed protocol lives in `.ai-agent/rules/` + skills.
+  // Editor adapters are thin pointers; detailed protocol lives in `.aafe/runtime/rules/` + skills.
   return tapdSubmitPointerRuleMdc(ctx);
 }
 
 export function tapdSubmitPointerRuleMdc(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   const moduleName = ctx.moduleName ?? 'module';
   const moduleGlob = ctx.moduleGlob;
   const header = moduleGlob
@@ -30,7 +30,7 @@ Do not duplicate project knowledge here.
 }
 
 export function tapdSubmitProjectRuleMdc(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   return `---
 description: 有关联 TAPD 单时自测后尝试 Commit → PR → 回填；失败不截断后续独立步骤；内容仅追加评论；无 TAPD 关联则跳过回填分支。
 alwaysApply: true
@@ -40,7 +40,7 @@ ${tapdSubmitProjectRuleBody(agentPrefix)}
 `;
 }
 
-function tapdSubmitProjectRuleBody(agentPrefix = '.ai-agent') {
+function tapdSubmitProjectRuleBody(agentPrefix = '.aafe/runtime') {
   return `# TAPD Submit Backfill（Comment-Only + Commit/PR Gate）
 
 ${workflowModeGatePreamble(agentPrefix)}
@@ -64,7 +64,7 @@ ${workflowModeGatePreamble(agentPrefix)}
 
 ## 触发
 
-以下任一情形，且 \`.aafe.config.json\` → \`tapd.enabled === true\`，且 **TAPD 关联评估为有关联**：
+以下任一情形，且 \`.aafe/config.json\` → \`tapd.enabled === true\`，且 **TAPD 关联评估为有关联**：
 
 1. **自测完成之后**（影响分析 + 最小收敛自测已跑完，或用户明确跳过自测）
 2. 用户意图为提交 / commit / push / 提测 / 提 PR（且本任务有 TAPD 关联）
@@ -76,7 +76,7 @@ ${workflowModeGatePreamble(agentPrefix)}
 \`\`\`text
 自测 / E2E 完成（或用户跳过）或用户触发提交意图
   → 动态判定是否 Commit/PR/MR（TAPD 来源优先执行；ask 仅用于安全/明确禁止场景；autonomous 根据上下文）
-      ├─ 是 / proceed → 按 \`.aafe.config.json\` → \`submit.cli\` 执行 Commit；Commit 成功后必须继续尝试 PR/MR → 回填门禁
+      ├─ 是 / proceed → 按 \`.aafe/config.json\` → \`submit.cli\` 执行 Commit；Commit 成功后必须继续尝试 PR/MR → 回填门禁
       └─ 否 / skip → 仍进入回填门禁（仅有关联 TAPD 时）
   → 动态判定是否回填（TAPD 来源优先尝试；ask 仅用于安全/明确禁止场景；autonomous 根据上下文）
       ├─ 同意 / proceed → comments_create（+ 可选 PR 字段 + 状态逐步流转）
@@ -87,14 +87,14 @@ ${workflowModeGatePreamble(agentPrefix)}
 
 ### Commit / PR（\`submit.cli\`）
 
-先读 \`.aafe.config.json\` → \`submit.cli\`（缺省 / 非法值按 \`git\`）：
+先读 \`.aafe/config.json\` → \`submit.cli\`（缺省 / 非法值按 \`git\`）：
 
 | \`submit.cli\` | Commit | PR |
 | --- | --- | --- |
 | \`git\`（默认） | Git CLI（stage + commit） | Token API / \`aafe repo pr\`（不依赖 gh） |
 | \`gtm\` | \`gtm commit\` | \`gtm pr\` |
 
-先读 \`.aafe.config.json\` → \`repo\`（代码仓库配置）。提交、拉取、PR、MR 都依赖这里的 Token，不要写进命令行：
+先读 \`.aafe/config.json\` → \`repo\`（代码仓库配置）。提交、拉取、PR、MR 都依赖这里的 Token，不要写进命令行：
 
 | 字段 | 用途 |
 | --- | --- |
@@ -150,7 +150,7 @@ ${repoPrApplySkillSection(agentPrefix)}
 }
 
 export function tapdSubmitRuleSection(ctx = {}) {
-  const agentPrefix = ctx.agentPrefix ?? '.ai-agent';
+  const agentPrefix = ctx.agentPrefix ?? '.aafe/runtime';
   return [
     '## AAFE TAPD 提交回填（Comment-Only + Commit/PR Gate）',
     '',
@@ -170,11 +170,11 @@ export function tapdSubmitRuleSection(ctx = {}) {
   ].join('\n');
 }
 
-export function tapdSubmitBackfillSkillContent(agentPrefix = '.ai-agent') {
+export function tapdSubmitBackfillSkillContent(agentPrefix = '.aafe/runtime') {
   const prefix = normalizeAgentPrefix(agentPrefix);
   return `# Skill: TAPD Submit Backfill（Comment-Only + Commit/PR Gate）
 
-Trigger（\`.aafe.config.json\` → \`tapd.enabled === true\` **且任务过程中有关联 TAPD 单**）:
+Trigger（\`.aafe/config.json\` → \`tapd.enabled === true\` **且任务过程中有关联 TAPD 单**）:
 
 1. **自测流程结束后**（含用户跳过自测）
 2. 用户意图 **commit / push / submit / 提交代码 / 提测 / 提 PR**（且本任务有 TAPD 关联）
@@ -211,7 +211,7 @@ Companions:
 
 ### Submit CLI 选择（强制先读配置）
 
-Read \`.aafe.config.json\` → \`submit.cli\`:
+Read \`.aafe/config.json\` → \`submit.cli\`:
 
 | 值 | 含义 |
 | --- | --- |
@@ -220,7 +220,7 @@ Read \`.aafe.config.json\` → \`submit.cli\`:
 
 可用 \`aafe update --submit-cli=git|gtm\` 更新配置。
 
-先读 \`.aafe.config.json\` → \`repo\`（代码仓库配置）。提交、拉取、PR、MR 都依赖这里的 Token，不要写进命令行：
+先读 \`.aafe/config.json\` → \`repo\`（代码仓库配置）。提交、拉取、PR、MR 都依赖这里的 Token，不要写进命令行：
 
 | 字段 | 用途 |
 | --- | --- |
@@ -354,7 +354,7 @@ gtm create issue
 
 Common tools: \`stories_get\`, \`stories_create\`, \`stories_update\`, \`bugs_*\`, \`comments_create\`, \`tapd_id_get\`, \`tapd_file_upload_url_generate\`
 
-## Config（\`.aafe.config.json\`）
+## Config（\`.aafe/config.json\`）
 
 ### \`submit.cli\`（Commit/PR provider）
 
@@ -467,7 +467,7 @@ gtm commit
 Commit 成功后必须尝试 PR；该步骤是 Phase C 的连续动作，不因 \`agent.autoCreatePR=false\` 跳过（该配置仅约束 Agent 平台自动建 PR）：
 
 1. Read \`${prefix}/skills/repo-submit.md\`
-2. 确认分支相对 base 的提交与远程同步；先判定 \`.aafe.config.json\` → \`repo.githubAccessToken\` 以及 \`GITHUB_TOKEN\` / \`GH_TOKEN\`
+2. 确认分支相对 base 的提交与远程同步；先判定 \`.aafe/config.json\` → \`repo.githubAccessToken\` 以及 \`GITHUB_TOKEN\` / \`GH_TOKEN\`
 3. 已配置 \`repo.githubAccessToken\` / \`GITHUB_TOKEN\` / \`GH_TOKEN\`：按 Repo Submit Phase R2，通过本次子进程 \`GIT_CONFIG_*\` 注入 GitHub 专用 Basic 认证，再执行 \`git push -u origin HEAD\`；AAFE Bot 已注入则直接使用，禁止叠加 Bearer 认证头、把原始或 Base64 凭据写入参数 / remote / Git 配置文件
 4. 创建 PR：优先 \`aafe repo pr --title= --body= --base= --head=\`（Token API，附带 \`repo.reviewers\` / \`repo.labels\`）。无 Token 或 Token API 失败时，先提示降级原因，再允许 \`gh pr create\`
 5. 记录 \`pr_url\`；失败则报告原因，**不阻断** Phase E
@@ -625,6 +625,6 @@ If \`tapd\` absent, \`enabled: false\`, or **任务无 TAPD 关联**：
 `;
 }
 
-function normalizeAgentPrefix(agentPrefix = '.ai-agent') {
-  return agentPrefix.startsWith('.') || agentPrefix.includes('/') ? agentPrefix : '.ai-agent';
+function normalizeAgentPrefix(agentPrefix = '.aafe/runtime') {
+  return agentPrefix.startsWith('.') || agentPrefix.includes('/') ? agentPrefix : '.aafe/runtime';
 }

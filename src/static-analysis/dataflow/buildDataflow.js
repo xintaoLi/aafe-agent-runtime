@@ -89,8 +89,8 @@ Project: ${projectName}
 ## How to use (on-demand)
 
 1. Match the task to a module id below.
-2. Load **only** \`.ai-agent/.docs/dataflow/modules/<module-id>.md\`.
-3. Use \`.ai-agent/.docs/facts/modules/<module-id>.json\` when machine-readable edges are needed.
+2. Load **only** \`.aafe/docs/dataflow/modules/<module-id>.md\`.
+3. Use \`.aafe/docs/facts/modules/<module-id>.json\` when machine-readable edges are needed.
 4. Do not load every dataflow module file unless explicitly comparing modules.
 
 ## Modules
@@ -115,6 +115,6 @@ ${edges.length ? edges.map((edge) => `- \`${edge.from}\` -[${edge.kind}]-> \`${e
 
 - Load this file only for the matched module.
 - Treat edges as facts for impact analysis; verify against current source when conflicting.
-- Reserved LLM enrichment can refine narratives later via \`.ai-agent/.docs/llm/\`.
+- Reserved LLM enrichment can refine narratives later via \`.aafe/docs/llm/\`.
 `;
 }

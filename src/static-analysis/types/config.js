@@ -33,14 +33,14 @@ const DEFAULT_EXCLUDE = [
   'output',
   'tmp',
   'temp',
-  '.ai-agent',
+  '.aafe/runtime',
   '.aafe',
   '.cursor'
 ];
 
 /**
  * Resolve analyze config. Output directory is always configurable.
- * Precedence: CLI --output > analyze.output > analyze.docsOut (legacy) > default `.aafe`
+ * Precedence: CLI --output > analyze.output > analyze.docsOut (legacy) > default `.aafe/analyze`
  * Formats: default json+jsonl+md; add mmd via analyze.formats / --formats=
  */
 export function resolveAnalyzeConfig(root, projectConfig = {}, cliOptions = {}) {
@@ -50,7 +50,7 @@ export function resolveAnalyzeConfig(root, projectConfig = {}, cliOptions = {}) 
       ?? cliOptions.docsOut
       ?? analyze.output
       ?? analyze.docsOut
-      ?? '.aafe'
+      ?? '.aafe/analyze'
   );
 
   const formats = resolveAnalyzeFormats(analyze.formats, cliOptions.formats);
@@ -89,21 +89,21 @@ export function resolveAnalyzeConfig(root, projectConfig = {}, cliOptions = {}) 
         testing: Boolean(analyze.llm?.agents?.testing)
       }
     },
-    architectureDocs: cliOptions.architectureDocs ?? analyze.architectureDocs ?? '.docs',
-    skillsOut: analyze.skillsOut ?? '.ai-agent/skills'
+    architectureDocs: cliOptions.architectureDocs ?? analyze.architectureDocs ?? '.aafe/docs',
+    skillsOut: analyze.skillsOut ?? '.aafe/runtime/skills'
   };
 }
 
 function normalizeOutputPath(value) {
-  const normalized = String(value || '.aafe').replace(/\\/g, '/').replace(/\/+$/, '');
-  if (!normalized || normalized === '.') return '.aafe';
+  const normalized = String(value || '.aafe/analyze').replace(/\\/g, '/').replace(/\/+$/, '');
+  if (!normalized || normalized === '.') return '.aafe/analyze';
   if (path.isAbsolute(normalized)) return normalized;
   return normalized;
 }
 
 export function defaultAnalyzeConfigBlock() {
   return {
-    output: '.aafe',
+    output: '.aafe/analyze',
     formats: [...DEFAULT_ANALYZE_FORMATS],
     maxDepth: 40,
     architecture: { enabled: true },

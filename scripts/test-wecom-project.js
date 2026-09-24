@@ -27,13 +27,13 @@ try {
     'bot', 'project', 'init', '--wecom', '--root=' + root, '--workspace=vite-app', '--dry-run']);
   assert.equal(JSON.parse(cli.stdout).build.tool, 'vite');
   assert.ok(dry.created.includes('aafe.e2e.vite.mjs'));
-  await assert.rejects(access(path.join(root, 'vite-app/.aafe.config.json')));
+  await assert.rejects(access(path.join(root, 'vite-app/.aafe/config.json')));
   await assert.rejects(access(path.join(root, 'vite-app/aafe.e2e.vite.mjs')));
   const vite = await initializeWeComProject(root, args('vite-app'));
   assert.equal(vite.build.tool, 'vite');
   assert.equal(vite.enabled, false);
   assert.ok(!vite.created.includes('aafe.e2e.webpack.cjs'));
-  const configPath = path.join(root, 'vite-app/.aafe.config.json');
+  const configPath = path.join(root, 'vite-app/.aafe/config.json');
   const config = JSON.parse(await readFile(configPath, 'utf8'));
   assert.equal(config.e2e.devServer.proxyTarget, 'https://vite-app.example.com');
   assert.equal(config.e2e.devServer.viteConfig, 'vite.config.ts');
@@ -41,7 +41,7 @@ try {
   const before = await readFile(configPath, 'utf8');
   assert.equal((await initializeWeComProject(root, args('vite-app'))).created.length, 0);
   assert.equal(await readFile(configPath, 'utf8'), before);
-  await assert.rejects(access(path.join(root, 'webpack-app/.aafe.config.json')), 'no cross-project writes');
+  await assert.rejects(access(path.join(root, 'webpack-app/.aafe/config.json')), 'no cross-project writes');
   const webpack = await initializeWeComProject(root, args('webpack-app'));
   assert.equal(webpack.build.configFile, 'webpack.config.cjs');
   const custom = await initializeWeComProject(root, args('custom-app'));

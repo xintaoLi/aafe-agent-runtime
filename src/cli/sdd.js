@@ -226,7 +226,7 @@ function print(payload) {
 
 async function readProjectConfig(root) {
   try {
-    return JSON.parse(await readFile(path.join(root, '.aafe.config.json'), 'utf8'));
+    return JSON.parse(await readFile(path.join(root, '.aafe/config.json'), 'utf8'));
   } catch {
     return {};
   }

@@ -36,7 +36,7 @@ export async function runFileLicenseCommand(root, args) {
     throw new Error(`Missing file path. Usage: aafe license ${action} <file> [file...]`);
   }
 
-  const agentPrefix = options.agentPrefix || '.ai-agent';
+  const agentPrefix = options.agentPrefix || '.aafe/runtime';
   const memoryAbs = path.join(root, fileLicenseMemoryPath(agentPrefix));
   let memoryText = await readMemoryText(memoryAbs);
 
@@ -215,7 +215,7 @@ Output: one short line per file, e.g.
 
 Options:
   --no-write / --dry-run   Do not write file or memory
-  --agent-prefix=.ai-agent
+  --agent-prefix=.aafe/runtime
   --year=2026              Optional copyright year when rewriting
 
 Memory file: ${fileLicenseMemoryPath()} (append-only jsonl; fingerprint=${LICENSE_TEMPLATE_FINGERPRINT})
@@ -224,7 +224,7 @@ Memory file: ${fileLicenseMemoryPath()} (append-only jsonl; fingerprint=${LICENS
 
 /** Used by tests / programmatic callers */
 export async function ensureFileLicenseLocal(root, relativePath, options = {}) {
-  const agentPrefix = options.agentPrefix || '.ai-agent';
+  const agentPrefix = options.agentPrefix || '.aafe/runtime';
   const memoryAbs = path.join(root, fileLicenseMemoryPath(agentPrefix));
   const memoryText = await readMemoryText(memoryAbs);
   const absPath = path.resolve(root, relativePath);

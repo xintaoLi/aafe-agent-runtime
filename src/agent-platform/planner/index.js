@@ -26,7 +26,7 @@ export { RulePlanner, LlmPlanner };
 export * from './decision.js';
 
 /**
- * @param {object} plannerConfig `.aafe.agents.json` planner block.
+ * @param {object} plannerConfig `.aafe/agents.json` planner block.
  */
 export function createPlanner(plannerConfig = {}, deps = {}) {
   const maxSteps = plannerConfig.maxSteps ?? 12;

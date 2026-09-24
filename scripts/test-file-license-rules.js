@@ -116,9 +116,9 @@ const jsonl = [
 assert.equal(isLicenseOkInMemoryJsonl(jsonl, 'src/a.ts'), true);
 assert.equal(isLicenseOkInMemoryJsonl(jsonl, 'src/missing.ts'), false);
 assert.equal(isLicenseOkInMemoryJsonl(`{"path":"src/a.ts","ok":true,"fp":"old"}\n`, 'src/a.ts'), false);
-assert.equal(fileLicenseMemoryPath(), '.ai-agent/memory/file-license-ok.jsonl');
+assert.equal(fileLicenseMemoryPath(), '.aafe/runtime/memory/file-license-ok.jsonl');
 
-const rule = fileLicenseProjectRuleMdc({ agentPrefix: '.ai-agent' });
+const rule = fileLicenseProjectRuleMdc({ agentPrefix: '.aafe/runtime' });
 assert.match(rule, /alwaysApply: true/);
 assert.match(rule, /block-star/);
 assert.match(rule, /aafe license ensure/);
@@ -142,7 +142,7 @@ const body = await readFile(sample, 'utf8');
 assert.match(body, /BlueKing PaaS/);
 const second = await ensureFileLicenseLocal(tmp, 'src/sample.ts');
 assert.equal(second.action, 'memory-ok');
-const memFile = await readFile(path.join(tmp, '.ai-agent/memory/file-license-ok.jsonl'), 'utf8');
+const memFile = await readFile(path.join(tmp, '.aafe/runtime/memory/file-license-ok.jsonl'), 'utf8');
 assert.match(memFile, /src\/sample\.ts/);
 
 console.log('file license rules tests passed');

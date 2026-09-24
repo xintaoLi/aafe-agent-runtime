@@ -117,8 +117,8 @@ async function walk(root, dir, exclude, budget, onFile) {
   for (const entry of entries) {
     if (budget.remaining <= 0) return;
     if (exclude.has(entry.name)) continue;
-    if (entry.name.startsWith('.') && !['.docs'].includes(entry.name)) {
-      if (['.git', '.ai-agent', '.aafe', '.cursor', '.next', '.nuxt'].includes(entry.name)) continue;
+    if (entry.name.startsWith('.') && !['.aafe/docs'].includes(entry.name)) {
+      if (['.git', '.aafe/runtime', '.aafe', '.cursor', '.next', '.nuxt'].includes(entry.name)) continue;
     }
     const abs = path.join(dir, entry.name);
     const rel = normalize(path.relative(root, abs));

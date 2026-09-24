@@ -22,10 +22,10 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { resolveRepoAccessToken, withGithubGitAuthEnv } from '../../cli/repoConfig.js';
 
-const CONFIG_FILE = '.aafe.config.json';
+const CONFIG_FILE = '.aafe/config.json';
 
 /**
- * `.aafe.config.json` often lives in an install subdirectory and is gitignored,
+ * `.aafe/config.json` often lives in an install subdirectory and is gitignored,
  * so a task worktree will not contain it. Prefer the original workspace cwd
  * (the WeCom / CLI checkout) over the leased worktree root.
  */
@@ -68,8 +68,8 @@ export async function readWorkspaceProjectConfig(task, lease = null, options = {
  *
  * Token source cascade (first configured token wins):
  * 1. `options.overrideConfig` — WeCom `wecom.local.json` → `repo` / env overlay
- * 2. `options.aafeRoot` / `options.aafeConfig` — the AAFE process `.aafe.config.json`
- * 3. the task workspace / project `.aafe.config.json`
+ * 2. `options.aafeRoot` / `options.aafeConfig` — the AAFE process `.aafe/config.json`
+ * 3. the task workspace / project `.aafe/config.json`
  */
 export async function resolveWorkspaceRepoEnv(task, lease = null, env = process.env, options = {}) {
   const auth = await resolveWorkspaceRepoAuth(task, lease, env, options);

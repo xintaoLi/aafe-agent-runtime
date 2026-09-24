@@ -56,7 +56,7 @@ export const NEED_AUTH_PROMPT = [
   '当前需要人工 SSO。请在可弹出浏览器的终端执行：',
   '  aafe e2e auth --base-url=\'<本次测试地址>\'',
   '登录完成后按 Enter 保存。也可用 --auth-mode=none 跳过认证。',
-  '账号密码只用环境变量，不要写入 .aafe.config.json。认证文件不要提交到 git。'
+  '账号密码只用环境变量，不要写入 .aafe/config.json。认证文件不要提交到 git。'
 ].join('\n');
 
 export function normalizeAuthMode(value) {
@@ -422,7 +422,7 @@ function missingAutoAuthConfig(config, env) {
     return `自动登录需要环境变量 ${config.auth.usernameEnv} 和 ${config.auth.passwordEnv}，不要把密码写进配置。扫码 / MFA 请改用 --auth-mode=headed 或 \`aafe e2e auth\`。`;
   }
   if (!config.auth.usernameSelector || !config.auth.passwordSelector) {
-    return '自动登录需要在 .aafe.config.json 配置 e2e.auth.usernameSelector / passwordSelector / submitSelector。企业微信扫码请用 headed。';
+    return '自动登录需要在 .aafe/config.json 配置 e2e.auth.usernameSelector / passwordSelector / submitSelector。企业微信扫码请用 headed。';
   }
   return null;
 }

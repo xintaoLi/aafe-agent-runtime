@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-export const DEFAULT_MEMORY_PATH = '.aafe-memory';
+export const DEFAULT_MEMORY_PATH = '.aafe/memory';
 
 export function resolveMemoryConfig(root, config = {}) {
   const memory = config.memory ?? config ?? {};
@@ -23,7 +23,7 @@ export function resolveMemoryConfig(root, config = {}) {
 
 export async function loadMemoryConfig(root) {
   try {
-    const config = JSON.parse(await readFile(path.join(root, '.aafe.config.json'), 'utf8'));
+    const config = JSON.parse(await readFile(path.join(root, '.aafe/config.json'), 'utf8'));
     return resolveMemoryConfig(root, config);
   } catch {
     return resolveMemoryConfig(root);

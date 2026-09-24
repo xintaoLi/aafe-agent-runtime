@@ -6,7 +6,7 @@ import { EDITOR_ADAPTERS } from './editorRegistry.js';
 
 const execFileAsync = promisify(execFile);
 
-export const RETAIN_IN_INSTALL_DIR = ['.ai-agent', '.docs', '.aafe.config.json'];
+export const RETAIN_IN_INSTALL_DIR = ['.aafe/runtime', '.aafe/docs', '.aafe/config.json'];
 
 export async function findWorkspaceRoot(startDir) {
   const resolved = await realpath(path.resolve(startDir));
@@ -82,16 +82,16 @@ export async function resolveWorkspaceLayout(installRoot, editors = []) {
 
   const installProbe = {
     editors: layeredEditors ? await probeEditors(resolvedInstallRoot) : {},
-    aiAgent: await probePath(resolvedInstallRoot, '.ai-agent', 'dir'),
-    docs: await probePath(resolvedInstallRoot, '.docs', 'dir'),
-    config: await probePath(resolvedInstallRoot, '.aafe.config.json', 'file')
+    aiAgent: await probePath(resolvedInstallRoot, '.aafe/runtime', 'dir'),
+    docs: await probePath(resolvedInstallRoot, '.aafe/docs', 'dir'),
+    config: await probePath(resolvedInstallRoot, '.aafe/config.json', 'file')
   };
   const workspaceProbe = layeredEditors
     ? {
       editors: await probeEditors(workspaceRoot),
-      aiAgent: await probePath(workspaceRoot, '.ai-agent', 'dir'),
-      docs: await probePath(workspaceRoot, '.docs', 'dir'),
-      config: await probePath(workspaceRoot, '.aafe.config.json', 'file')
+      aiAgent: await probePath(workspaceRoot, '.aafe/runtime', 'dir'),
+      docs: await probePath(workspaceRoot, '.aafe/docs', 'dir'),
+      config: await probePath(workspaceRoot, '.aafe/config.json', 'file')
     }
     : null;
 
@@ -176,12 +176,12 @@ export function formatWorkspaceAnalysis(layout) {
     `  workspace root: ${layout.workspaceRoot}`,
     `  module path: ${layout.moduleRelativePath}`,
     '  policy: only editor adapter dirs/files (.cursor, .codebuddy, CLAUDE.md, .codex, ...) are created/migrated at workspace root.',
-    '  retain in install dir: .ai-agent, .docs, .aafe.config.json',
-    `  [install] .ai-agent: ${layout.hasInstallDirAiAgent ? 'found (keep here)' : 'not found yet'}`,
-    `  [install] .docs: ${layout.hasInstallDirDocs ? 'found (keep here)' : 'not found yet'}`,
+    '  retain in install dir: .aafe/runtime, .aafe/docs, .aafe/config.json',
+    `  [install] .aafe/runtime: ${layout.hasInstallDirAiAgent ? 'found (keep here)' : 'not found yet'}`,
+    `  [install] .aafe/docs: ${layout.hasInstallDirDocs ? 'found (keep here)' : 'not found yet'}`,
     ...editorLines,
-    `  [root] .ai-agent: ${layout.hasWorkspaceRootAiAgent ? 'found (avoid root pollution)' : 'not found'}`,
-    `  [root] .docs: ${layout.hasWorkspaceRootDocs ? 'found (avoid root pollution unless shared)' : 'not found'}`
+    `  [root] .aafe/runtime: ${layout.hasWorkspaceRootAiAgent ? 'found (avoid root pollution)' : 'not found'}`,
+    `  [root] .aafe/docs: ${layout.hasWorkspaceRootDocs ? 'found (avoid root pollution unless shared)' : 'not found'}`
   ];
 
   if (layout.hasInstallDirEditors) {

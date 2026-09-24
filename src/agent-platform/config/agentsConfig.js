@@ -22,7 +22,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { BUILTIN_AGENTS, SCHEMA_MODES, defaultSchemaMode } from '../registry/definition.js';
 
-export const AGENTS_CONFIG_FILE = '.aafe.agents.json';
+export const AGENTS_CONFIG_FILE = '.aafe/agents.json';
 
 /**
  * Config strings may reference the environment (`${AAFE_IMPACT_ENDPOINT}`), so
@@ -61,7 +61,7 @@ function expandAgentEnv(agent, env, id, warnings) {
 
 /**
  * Agent wiring lives in its own file so growing to 20 agents never pollutes
- * `.aafe.config.json` (RFC §30).
+ * `.aafe/config.json` (RFC §30).
  */
 export function defaultAgentsConfig() {
   const agents = {};
@@ -118,8 +118,8 @@ export function defaultAgentsConfig() {
  * Merge user config over defaults. Unknown agent ids are kept (they may be
  * third-party HTTP agents) as long as they declare capabilities.
  *
- * @param {object} raw          Parsed `.aafe.agents.json`.
- * @param {object} projectConfig Parsed `.aafe.config.json`, for deprecated keys.
+ * @param {object} raw          Parsed `.aafe/agents.json`.
+ * @param {object} projectConfig Parsed `.aafe/config.json`, for deprecated keys.
  * @returns {{ config: object, warnings: string[] }}
  */
 export const AGENT_PROVIDERS = Object.freeze(['local', 'http', 'cli', 'mcp', 'ide', 'cursor', 'codex']);
@@ -193,7 +193,7 @@ export function resolveAgentsConfig(raw = {}, projectConfig = {}, { env = proces
 
   const planner = { ...defaults.planner, ...(raw.planner ?? {}) };
   planner.llm = { ...defaults.planner.llm, ...(raw.planner?.llm ?? {}) };
-  // `.aafe.agents.json` may declare the planner model at the top level
+  // `.aafe/agents.json` may declare the planner model at the top level
   // (AGENTS.SCHEMA §11); fold it into the llm block so there is one shape.
   for (const field of ['endpoint', 'model', 'temperature']) {
     if (raw.planner?.[field] !== undefined && planner.llm[field] == null) planner.llm[field] = raw.planner[field];
@@ -331,7 +331,7 @@ function resolveIdeAgent(raw, defaults, developer, env, warnings) {
  */
 export async function loadAgentsConfig(root, projectConfig = null, { env = process.env } = {}) {
   const raw = await readJson(path.join(root, AGENTS_CONFIG_FILE));
-  const project = projectConfig ?? (await readJson(path.join(root, '.aafe.config.json'))) ?? {};
+  const project = projectConfig ?? (await readJson(path.join(root, '.aafe/config.json'))) ?? {};
   const { config, warnings } = resolveAgentsConfig(raw ?? {}, project, { env });
   return { config, warnings, exists: raw !== null };
 }
@@ -343,7 +343,7 @@ function nullIfUnresolved(value) {
 
 /**
  * `analyze.llm.agents` used to gate per-domain LLM enrichment. It now lives in
- * `.aafe.agents.json`; honour it during migration instead of dropping it silently.
+ * `.aafe/agents.json`; honour it during migration instead of dropping it silently.
  */
 function applyDeprecatedLlmAgents(projectConfig, agents, warnings) {
   const legacy = projectConfig?.analyze?.llm?.agents;
@@ -355,7 +355,7 @@ function applyDeprecatedLlmAgents(projectConfig, agents, warnings) {
   if (enabledDomains.length === 0) return;
 
   warnings.push(
-    `.aafe.config.json → analyze.llm.agents is deprecated; move agent wiring to ${AGENTS_CONFIG_FILE} (found: ${enabledDomains.join(', ')})`
+    `.aafe/config.json → analyze.llm.agents is deprecated; move agent wiring to ${AGENTS_CONFIG_FILE} (found: ${enabledDomains.join(', ')})`
   );
 
   if (enabledDomains.includes('testing') && agents['test-agent']) {

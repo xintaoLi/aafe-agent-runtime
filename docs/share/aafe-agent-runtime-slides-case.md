@@ -41,10 +41,10 @@
 
 ## 5. AAFE Runtime 在项目内生成什么
 
-- .ai-agent/runtime：engine、router、gates、protocol、memory
-- .ai-agent/skills：架构、DDD、模式、批判、经验沉淀技能
-- .ai-agent/pipelines：feature、domain-feature、pattern-feature、graph-feature
-- .ai-agent/memory：项目记忆、架构索引、设计决策、经验
+- .aafe/runtime/runtime：engine、router、gates、protocol、memory
+- .aafe/runtime/skills：架构、DDD、模式、批判、经验沉淀技能
+- .aafe/runtime/pipelines：feature、domain-feature、pattern-feature、graph-feature
+- .aafe/runtime/memory：项目记忆、架构索引、设计决策、经验
 
 ---
 
@@ -159,7 +159,7 @@
 ## 18. 分发方式：GitHub SKILLS vs npm CLI
 
 - GitHub SKILLS：给 Agent / AI 工具直接下载协作能力
-- npm CLI：给业务项目初始化和更新 .ai-agent Runtime
+- npm CLI：给业务项目初始化和更新 .aafe/runtime Runtime
 - aafe skills 只负责 Agent SKILLS 下载
 - aafe init/update/analyze/doctor 只负责项目内 Runtime
 

@@ -111,7 +111,7 @@ export function buildTapdPromptSection(task, context = {}) {
 
   if (policy.enabled && policy.association) {
     lines.push(
-      'WeCom TAPD is enabled for this run and overrides the target project .aafe.config.json tapd.enabled.',
+      'WeCom TAPD is enabled for this run and overrides the target project .aafe/config.json tapd.enabled.',
       'Even if the project has tapd.enabled=false or no tapd section, treat TAPD as enabled:',
       '- After code + self-test (or skip), follow tapd-submit-backfill: Commit → PR → TAPD comment backfill.',
       `- Commit message must include --${policy.association.entryType === 'bug' ? 'bug' : 'story'}=${policy.association.shortId}.`

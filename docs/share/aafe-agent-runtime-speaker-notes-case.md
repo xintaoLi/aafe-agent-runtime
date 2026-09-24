@@ -74,14 +74,14 @@ AAFE 不依赖模型临场发挥，而是把架构思考拆成流程：读记忆
 
 **页面要点**
 
-- .ai-agent/runtime：engine、router、gates、protocol、memory
-- .ai-agent/skills：架构、DDD、模式、批判、经验沉淀技能
-- .ai-agent/pipelines：feature、domain-feature、pattern-feature、graph-feature
-- .ai-agent/memory：项目记忆、架构索引、设计决策、经验
+- .aafe/runtime/runtime：engine、router、gates、protocol、memory
+- .aafe/runtime/skills：架构、DDD、模式、批判、经验沉淀技能
+- .aafe/runtime/pipelines：feature、domain-feature、pattern-feature、graph-feature
+- .aafe/runtime/memory：项目记忆、架构索引、设计决策、经验
 
 **讲稿**
 
-安装 npm 包后，项目会得到 .ai-agent Runtime。它不是提示词合集，而是项目级执行协议、技能、管线和记忆系统。
+安装 npm 包后，项目会得到 .aafe/runtime Runtime。它不是提示词合集，而是项目级执行协议、技能、管线和记忆系统。
 
 **转场提示**：接下来进入“案例：bkbase-mirror 清洗任务画布”。
 
@@ -296,7 +296,7 @@ Gate 的价值是阻止模型过早实现。复杂功能没有边界、模式和
 **页面要点**
 
 - GitHub SKILLS：给 Agent / AI 工具直接下载协作能力
-- npm CLI：给业务项目初始化和更新 .ai-agent Runtime
+- npm CLI：给业务项目初始化和更新 .aafe/runtime Runtime
 - aafe skills 只负责 Agent SKILLS 下载
 - aafe init/update/analyze/doctor 只负责项目内 Runtime
 

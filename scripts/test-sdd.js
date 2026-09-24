@@ -106,25 +106,25 @@ try {
   const preview = await engine.sync('task-a', { dryRun: true });
   assert.equal(preview.dryRun, true);
   assert.equal(preview.specs[0].changes.added[0], 'Login');
-  await assert.rejects(() => access(path.join(root, 'openspec/specs/auth/spec.md')));
+  await assert.rejects(() => access(path.join(root, '.aafe/sdd/specs/auth/spec.md')));
   await engine.sync('task-a');
-  assert.match(await readFile(path.join(root, 'openspec/specs/auth/spec.md'), 'utf8'), /Requirement: Login/);
+  assert.match(await readFile(path.join(root, '.aafe/sdd/specs/auth/spec.md'), 'utf8'), /Requirement: Login/);
 
   const archivePreview = await engine.archive('task-a', { dryRun: true });
   assert.equal(archivePreview.dryRun, true);
   const archived = await engine.archive('task-a', { now: new Date('2026-09-03T00:00:00Z') });
   assert.equal(archived.change.status, 'archived');
-  await access(path.join(root, 'openspec/changes/archive/2026-09-03-task-a-add-login/proposal.md'));
+  await access(path.join(root, '.aafe/sdd/changes/archive/2026-09-03-task-a-add-login/proposal.md'));
 
   await taskStore.create({ id: 'task-c', requirement: 'Change login', goal: 'Change login' }, {});
   await createReadyVerifiedChange(engine, 'task-c', 'change-login', modifiedLoginSpec());
   await engine.sync('task-c');
-  assert.match(await readFile(path.join(root, 'openspec/specs/auth/spec.md'), 'utf8'), /secure session/);
+  assert.match(await readFile(path.join(root, '.aafe/sdd/specs/auth/spec.md'), 'utf8'), /secure session/);
 
   await taskStore.create({ id: 'task-d', requirement: 'Remove login', goal: 'Remove login' }, {});
   await createReadyVerifiedChange(engine, 'task-d', 'remove-login', removedLoginSpec());
   await engine.sync('task-d');
-  assert.doesNotMatch(await readFile(path.join(root, 'openspec/specs/auth/spec.md'), 'utf8'), /Requirement: Login/);
+  assert.doesNotMatch(await readFile(path.join(root, '.aafe/sdd/specs/auth/spec.md'), 'utf8'), /Requirement: Login/);
 
   assert.throws(
     () => new OpenSpecAdapter({ root, openspecRoot: '../outside' }),
@@ -150,7 +150,7 @@ try {
 
   assert.deepEqual(defaultSDDConfig(), {
     enabled: true,
-    root: 'openspec',
+    root: '.aafe/sdd',
     schema: 'spec-driven',
     approvalRequired: true
   });
@@ -174,14 +174,14 @@ try {
     yes: true,
     allowUnverified: true
   });
-  assert.deepEqual(sddRuntimePaths('.ai-agent'), [
-    '.ai-agent/sdd/SKILL.md',
-    '.ai-agent/sdd/rules/sdd-gate.md',
-    '.ai-agent/sdd/rules/workflow.md',
-    '.ai-agent/sdd/rules/artifacts.md'
+  assert.deepEqual(sddRuntimePaths('.aafe/runtime'), [
+    '.aafe/runtime/sdd/SKILL.md',
+    '.aafe/runtime/sdd/rules/sdd-gate.md',
+    '.aafe/runtime/sdd/rules/workflow.md',
+    '.aafe/runtime/sdd/rules/artifacts.md'
   ]);
-  assert.equal(Object.keys(sddRuntimeFiles('.ai-agent')).length, 4);
-  assert.match(sddPointerRuleMdc(), /\.ai-agent\/sdd\/SKILL\.md/);
+  assert.equal(Object.keys(sddRuntimeFiles('.aafe/runtime')).length, 4);
+  assert.match(sddPointerRuleMdc(), /\.aafe\/runtime\/sdd\/SKILL\.md/);
   assert.ok(createPublicSDDEngine({ root, taskStore }) instanceof SDDEngine);
 
   await taskStore.create({ id: 'task-cli', requirement: 'CLI change', goal: 'CLI change' }, {});

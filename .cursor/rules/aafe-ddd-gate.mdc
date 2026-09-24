@@ -7,11 +7,11 @@ alwaysApply: true
 
 Source of truth:
 
-1. Gate rule: `.ai-agent/ddd/rules/ddd-gate.md`
-2. Scope rule: `.ai-agent/ddd/rules/ddd-scope.md`
-3. Pack entry: `.ai-agent/ddd/SKILL.md`
+1. Gate rule: `.aafe/runtime/ddd/rules/ddd-gate.md`
+2. Scope rule: `.aafe/runtime/ddd/rules/ddd-scope.md`
+3. Pack entry: `.aafe/runtime/ddd/SKILL.md`
 
-**DDD is opt-in.** 在用户明确表达 DDD 意图之前，不要读取 `.ai-agent/ddd/` 下的任何其他文件。
+**DDD is opt-in.** 在用户明确表达 DDD 意图之前，不要读取 `.aafe/runtime/ddd/` 下的任何其他文件。
 
 - 判定：`aafe ddd gate "<request>"` → enabled / disabled / ambiguous
 - disabled → 按普通任务处理，不做限界上下文、聚合、领域事件分析

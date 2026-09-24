@@ -72,7 +72,7 @@ export {
  * @returns {Promise<{orchestrator: AgentOrchestrator, registry: object, planner: object, knowledge: KnowledgeStore, agentsConfig: object, warnings: string[]}>}
  */
 export async function createAgentPlatform(root, options = {}) {
-  const projectConfig = options.projectConfig ?? (await readJson(path.join(root, '.aafe.config.json'))) ?? {};
+  const projectConfig = options.projectConfig ?? (await readJson(path.join(root, '.aafe/config.json'))) ?? {};
   const { config: agentsConfig, warnings } = await loadAgentsConfig(root, projectConfig);
 
   const output = options.output ?? projectConfig.analyze?.output ?? '.aafe';

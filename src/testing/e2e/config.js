@@ -235,7 +235,7 @@ export async function readPrAccessTokenConfig(root) {
 
 export async function readProjectConfig(root, { strict = false } = {}) {
   try {
-    return JSON.parse(await readFile(path.join(root, '.aafe.config.json'), 'utf8'));
+    return JSON.parse(await readFile(path.join(root, '.aafe/config.json'), 'utf8'));
   } catch (error) {
     if (strict && error.code !== 'ENOENT') throw new Error('e2e-config-unreadable');
     return {};

@@ -28,7 +28,7 @@ export class SDDEngine {
   constructor({
     root = process.cwd(),
     output = '.aafe',
-    openspecRoot = 'openspec',
+    openspecRoot = '.aafe/sdd',
     schema = 'spec-driven',
     approvalRequired = true,
     taskStore = null,
@@ -208,8 +208,8 @@ export class SDDEngine {
       },
       projectCapabilities: {
         discovery: 'repository-native',
-        rules: '.ai-agent',
-        skills: '.ai-agent',
+        rules: '.aafe/runtime',
+        skills: '.aafe/runtime',
         embedded: false
       }
     };

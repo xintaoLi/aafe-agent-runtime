@@ -1,5 +1,5 @@
 /**
- * The `frontend-engineering/` capability pack, emitted under `.ai-agent/`.
+ * The `frontend-engineering/` capability pack, emitted under `.aafe/runtime/`.
  *
  * Same shape as the DDD pack: one entry SKILL, the cross-cutting rules, one
  * skill per stage and per pattern domain, schemas and references.
@@ -12,7 +12,7 @@
 import { PATTERN_DOMAINS, PATTERN_INDEX } from '../patterns/catalog.js';
 import { ANTI_PATTERN_CATALOG, ANTI_PATTERN_RULES } from '../patterns/AntiPatternDetector.js';
 
-const AGENT_PREFIX = '.ai-agent';
+const AGENT_PREFIX = '.aafe/runtime';
 const PACK = 'frontend-engineering';
 
 /** Cross-cutting rules, in the order they must be loaded. */

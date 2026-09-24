@@ -41,27 +41,27 @@ export async function writeLayeredEditorAdapters({
   // Seed project-owned rules once for any layered editor (not only Cursor).
   if (options.installRoot) {
     await writeIfAllowed(
-      path.join(options.installRoot, '.ai-agent/rules/task-completion-impact.mdc'),
+      path.join(options.installRoot, '.aafe/runtime/rules/task-completion-impact.mdc'),
       taskCompletionImpactProjectRuleMdc({ agentPrefix: ctx.agentPrefix }),
       { ...options, force: false }
     );
     await writeIfAllowed(
-      path.join(options.installRoot, '.ai-agent/rules/requirement-intake-analysis.mdc'),
+      path.join(options.installRoot, '.aafe/runtime/rules/requirement-intake-analysis.mdc'),
       requirementIntakeProjectRuleMdc({ agentPrefix: ctx.agentPrefix }),
       { ...options, force: false }
     );
     await writeIfAllowed(
-      path.join(options.installRoot, '.ai-agent/rules/tapd-submit-backfill.mdc'),
+      path.join(options.installRoot, '.aafe/runtime/rules/tapd-submit-backfill.mdc'),
       tapdSubmitProjectRuleMdc({ agentPrefix: ctx.agentPrefix }),
       { ...options, force: false }
     );
     await writeIfAllowed(
-      path.join(options.installRoot, '.ai-agent/rules/new-file-license.mdc'),
+      path.join(options.installRoot, '.aafe/runtime/rules/new-file-license.mdc'),
       fileLicenseProjectRuleMdc({ agentPrefix: ctx.agentPrefix }),
       { ...options, force: false }
     );
     await writeIfAllowed(
-      path.join(options.installRoot, '.ai-agent/rules/workflow-mode.mdc'),
+      path.join(options.installRoot, '.aafe/runtime/rules/workflow-mode.mdc'),
       workflowModeProjectRuleMdc({ agentPrefix: ctx.agentPrefix }),
       { ...options, force: false }
     );
@@ -295,7 +295,7 @@ async function copyDirectoryWithRewrite(sourceDir, targetDir, ctx, options, sour
 }
 
 function shouldSkipMigrationEntry(name) {
-  return RETAIN_IN_INSTALL_DIR.includes(name) || name === '.ai-agent' || name === '.docs';
+  return RETAIN_IN_INSTALL_DIR.includes(name) || name === '.aafe/runtime' || name === '.aafe/docs';
 }
 
 async function writeMigrationReadme(baseDir, meta, fileName = 'AAFE-MIGRATION-README.txt') {

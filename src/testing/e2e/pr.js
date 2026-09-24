@@ -23,7 +23,7 @@ import { pickRepoTokenField } from '../../cli/repoConfig.js';
 
 export const INLINE_TOKEN_REJECTION = [
   '拒绝从命令行读取令牌：--token <值> 会被 ps、shell 历史、CI 日志和 Agent 对话记录留存。',
-  '改为写入环境变量或 `.aafe.config.json` → repo（代码仓库配置）：',
+  '改为写入环境变量或 `.aafe/config.json` → repo（代码仓库配置）：',
   '  repo.githubAccessToken     # GitHub 提交/拉取/PR；也可用环境变量 GITHUB_TOKEN / ${GITHUB_TOKEN}',
   '  repo.gongfengAccessToken   # 工蜂 提交/拉取/MR；也可用环境变量 GIT_PRIVATE_TOKEN / ${GIT_PRIVATE_TOKEN}'
 ].join('\n');
@@ -178,7 +178,7 @@ async function getJson(fetchImpl, url, headers) {
   const response = await fetchImpl(url, { headers });
   if (!response.ok) {
     const hint = response.status === 401 || response.status === 403
-      ? '鉴权失败：在 `.aafe.config.json` 的 repo.githubAccessToken / repo.gongfengAccessToken 或环境变量 GITHUB_TOKEN / GIT_PRIVATE_TOKEN 写入令牌后重试，不要把令牌拼进命令。'
+      ? '鉴权失败：在 `.aafe/config.json` 的 repo.githubAccessToken / repo.gongfengAccessToken 或环境变量 GITHUB_TOKEN / GIT_PRIVATE_TOKEN 写入令牌后重试，不要把令牌拼进命令。'
       : `HTTP ${response.status}`;
     throw Object.assign(new Error(`拉取 PR 失败：${hint}`), { code: 'blocked', status: response.status });
   }

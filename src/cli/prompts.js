@@ -116,7 +116,7 @@ export async function collectWorkspaceLayoutOptions(rl, layout, options = {}) {
   for (const line of formatWorkspaceAnalysis(layout)) console.log(line);
   console.log('');
   console.log('Editor adapters (.cursor / .codebuddy / CLAUDE.md / .codex / ...) only work from workspace root.');
-  console.log('.ai-agent, .docs and .aafe.config.json will remain in the install directory.');
+  console.log('.aafe/runtime, .aafe/docs and .aafe/config.json will remain in the install directory.');
   console.log('References inside workspace-root editor files will point to install-dir paths.');
   console.log('');
 
@@ -132,7 +132,7 @@ export async function collectWorkspaceLayoutOptions(rl, layout, options = {}) {
     console.log('');
     console.log(`Found install-dir editor adapters: ${layout.installEditorIds.join(', ')}`);
     console.log('Only these editor adapter files/dirs will be migrated/merged to workspace root.');
-    console.log('Install-dir .ai-agent / .docs will NOT be moved to workspace root.');
+    console.log('Install-dir .aafe/runtime / .aafe/docs will NOT be moved to workspace root.');
     const migrateText = await ask(rl, 'Migrate install-dir editor adapters to workspace root? (Y/n): ', 'Y');
     migrateInstallEditors = !/^n/i.test(migrateText);
   } else if (options.migrateInstallEditors || options.migrateInstallCursor) {

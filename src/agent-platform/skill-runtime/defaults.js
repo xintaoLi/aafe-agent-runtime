@@ -581,7 +581,7 @@ export const defaultSkills = {
   'graph-architect': simpleSkill('Graph architecture analysis completed', { graph_boundaries: ['node', 'edge', 'layout', 'runtime'] }),
   'layout-strategy-selector': simpleSkill('Layout strategy selected', { layout_strategy: ['elk', 'layered', 'manual'] }),
   'runtime-evolution-predictor': simpleSkill('Runtime evolution predicted', { runtime_extensions: ['async', 'streaming', 'retry'] }),
-  // Referenced by every generated `.ai-agent/pipelines/*.yaml` but never
+  // Referenced by every generated `.aafe/runtime/pipelines/*.yaml` but never
   // defined here, so running a pipeline from project config threw
   // "Skill not found" before reaching the merge gate.
   'experience-recorder': simpleSkill('Repeated-problem experience recorded', { experience_record: true }),
@@ -590,7 +590,7 @@ export const defaultSkills = {
 
 /**
  * Pre-DDD.md skill ids. Projects installed before this change still have them
- * in their `.ai-agent/pipelines/*.yaml`, and an unknown skill is a hard error in
+ * in their `.aafe/runtime/pipelines/*.yaml`, and an unknown skill is a hard error in
  * `SkillRegistry`, so they stay resolvable until those projects run `aafe update`.
  */
 const LEGACY_DDD_ALIASES = Object.freeze({

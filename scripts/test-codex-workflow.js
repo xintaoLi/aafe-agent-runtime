@@ -59,11 +59,11 @@ try {
   await git(['commit', '-m', 'base']);
   await git(['remote', 'add', 'origin', 'https://github.com/acme/demo.git']);
   const initialHead = await git(['rev-parse', 'HEAD']);
-  await mkdir(path.join(install, '.ai-agent/skills'), { recursive: true });
+  await mkdir(path.join(install, '.aafe/runtime/skills'), { recursive: true });
   for (const name of ['workflow-mode', 'repo-submit', 'tapd-submit-backfill']) {
-    await writeFile(path.join(install, '.ai-agent/skills', name + '.md'), '# fixture skill: ' + name);
+    await writeFile(path.join(install, '.aafe/runtime/skills', name + '.md'), '# fixture skill: ' + name);
   }
-  const configFile = path.join(install, '.aafe.config.json');
+  const configFile = path.join(install, '.aafe/config.json');
   await writeFile(configFile, JSON.stringify({ mode: { workflow: 'autonomous' }, submit: { cli: 'gtm' },
     repo: { githubAccessToken: 'must-not-appear-in-prompt', reviewers: ['reviewer'], labels: ['fix'] },
     tapd: { enabled: true, tapd_story: { status_doing: 'implementing' } } }));
@@ -160,8 +160,8 @@ try {
   assert.equal(codexToolReceipt(failedMcp), null);
   // A worker-created config must not override the original install-root ask policy.
   const untrustedCheckout = path.join(root, 'untrusted-checkout');
-  await mkdir(untrustedCheckout);
-  await writeFile(path.join(untrustedCheckout, '.aafe.config.json'), JSON.stringify({ mode: { workflow: 'autonomous' } }));
+  await mkdir(path.join(untrustedCheckout, '.aafe'), { recursive: true });
+  await writeFile(path.join(untrustedCheckout, '.aafe/config.json'), JSON.stringify({ mode: { workflow: 'autonomous' } }));
   assert.equal((await resolveCodexWorkflow(task, {}, { cwd: untrustedCheckout })).mode, 'ask');
 
   const calls = [];

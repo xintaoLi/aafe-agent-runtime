@@ -36,17 +36,17 @@ try {
   assert.equal(await service.suggest(entries[0], 'user-a'), '');
   assert.equal(await service.suggest(entries[0], 'user-a'), '');
   assert.equal(calls, 0);
-  await assert.rejects(access(path.join(entries[0].cwd, '.aafe.config.json')));
+  await assert.rejects(access(path.join(entries[0].cwd, '.aafe/config.json')));
   const replies = await Promise.all([service.handle('初始化 E2E first'), service.handle('初始化 E2E first')]);
   assert.ok(replies.every((reply) => reply.includes('已初始化')));
   assert.equal(calls, 1);
   assert.equal(await isE2eDevInitialized(entries[0].cwd), true);
-  const before = await readFile(path.join(entries[0].cwd, '.aafe.config.json'), 'utf8');
+  const before = await readFile(path.join(entries[0].cwd, '.aafe/config.json'), 'utf8');
   service = createProjectOnboarding({ config, workspaces, initialize });
   assert.equal(await service.suggest(entries[0], 'user-b'), '');
   assert.match(await service.handle('初始化 E2E first'), /不重复/);
   assert.equal(calls, 1);
-  assert.equal(await readFile(path.join(entries[0].cwd, '.aafe.config.json'), 'utf8'), before);
+  assert.equal(await readFile(path.join(entries[0].cwd, '.aafe/config.json'), 'utf8'), before);
   assert.equal(await service.suggest(entries[1], 'user-a'), '');
   assert.match(await service.handle('暂不初始化 E2E second'), /不再自动询问/);
   service = createProjectOnboarding({ config, workspaces, initialize });
@@ -61,7 +61,8 @@ try {
   // Deferred projects do not add another question to normal workspace switching.
   assert.ok(!cardQuestion.reply.includes('是否初始化'));
   assert.equal(await service.handle('好的'), null, 'generic approval belongs to the agent, not project setup');
-  await writeFile(path.join(entries[2].cwd, '.aafe.config.json'), JSON.stringify({ e2e: { devServer: { command: ['npm', 'run', 'dev:e2e'] } } }));
+  await mkdir(path.join(entries[2].cwd, '.aafe'), { recursive: true });
+  await writeFile(path.join(entries[2].cwd, '.aafe/config.json'), JSON.stringify({ e2e: { devServer: { command: ['npm', 'run', 'dev:e2e'] } } }));
   assert.equal(await service.suggest(entries[2], 'user-a'), '', 'adopts existing custom setup');
   assert.match(await service.handle('初始化 E2E unknown'), /未找到/);
 

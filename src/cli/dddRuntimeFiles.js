@@ -1,13 +1,13 @@
 /**
  * The `ddd/` capability pack: one entry SKILL, eight rule files, fifteen skills
- * and fifteen schemas, emitted under `.ai-agent/ddd/`.
+ * and fifteen schemas, emitted under `.aafe/runtime/ddd/`.
  *
  * Written as data plus a small emitter rather than thirty-nine template
  * functions, so the tree stays legible and the ordering constraints
  * (gate first, rules loaded lazily) live in one place.
  */
 
-const AGENT_PREFIX = '.ai-agent';
+const AGENT_PREFIX = '.aafe/runtime';
 
 /** Rule files, in the mandated loading order. */
 const RULES = [

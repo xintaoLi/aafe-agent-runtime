@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export class RepositoryMapStore {
-  constructor({ root = process.cwd(), output = '.aafe' } = {}) { this.file = path.join(root, output, 'cache', 'repository-map.json'); }
+  constructor({ root = process.cwd(), output = '.aafe/analyze' } = {}) { this.file = path.join(root, output, 'cache', 'repository-map.json'); }
   async get(commit) { const data = await this.#read(); return data.commit === commit ? data : null; }
   async put(commit, entries = []) {
     const data = { version: 1, commit: commit ?? 'working-tree', generatedAt: new Date().toISOString(),

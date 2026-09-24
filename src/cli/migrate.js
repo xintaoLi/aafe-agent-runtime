@@ -1,8 +1,8 @@
 /**
- * Project migrations for `.ai-agent/` and the AAFE config files.
+ * Project migrations for `.aafe/runtime/` and the AAFE config files.
  *
- * Upgrading the npm package cannot move anything on its own: `.ai-agent/`,
- * `.aafe.config.json` and `.aafe.agents.json` live in the user's repository, so
+ * Upgrading the npm package cannot move anything on its own: `.aafe/runtime/`,
+ * `.aafe/config.json` and `.aafe/agents.json` live in the user's repository, so
  * whatever an older version wrote stays exactly where that version put it.
  * Regenerating files does not fix this either — `bootstrapProject` writes the
  * new layout but never touches paths the current version no longer knows about,
@@ -20,23 +20,35 @@
  */
 
 import { appendFile, copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import path from 'node:path';
 import { AGENTS_CONFIG_FILE } from '../agent-platform/config/agentsConfig.js';
 import { FILE_LICENSE_MEMORY_RELATIVE } from './fileLicenseRules.js';
 import { resolveRepoConfig, stripLegacyE2eRepoTokens } from './repoConfig.js';
 
-const CONFIG_FILE = '.aafe.config.json';
-const RUNTIME_DIR = '.ai-agent';
+const CONFIG_FILE = '.aafe/config.json';
+const RUNTIME_DIR = '.aafe/runtime';
+const execFileAsync = promisify(execFile);
+const LEGACY_LAYOUT = Object.freeze([
+  ['.ai-agent', RUNTIME_DIR],
+  ['.aafe-memory', '.aafe/memory'],
+  ['.docs', '.aafe/docs'],
+  ['openspec', '.aafe/sdd'],
+  ['.aafe.config.json', CONFIG_FILE],
+  ['.aafe.agents.json', AGENTS_CONFIG_FILE]
+]);
 
 /**
  * Flat skill files that shipped up to 0.1.x and are superseded by the packaged
- * `.ai-agent/ddd/` tree.
+ * `.aafe/runtime/ddd/` tree.
  *
  * Leaving them behind is not merely untidy. The Skill Index router still finds
  * them, so a stale `ddd-discovery.md` makes an agent start bounded-context
  * analysis on a request that never asked for domain modelling — precisely what
  * the DDD gate exists to prevent. They are AAFE-generated (every `aafe update`
- * rewrites `.ai-agent/skills/**` wholesale), so removing them cannot discard
+ * rewrites `.aafe/runtime/skills/**` wholesale), so removing them cannot discard
  * anything the project was expected to keep.
  */
 const SUPERSEDED_FLAT_DDD_SKILLS = [
@@ -49,8 +61,117 @@ const SUPERSEDED_FLAT_DDD_SKILLS = [
 
 export const MIGRATIONS = [
   {
+    id: 'single-aafe-directory-layout',
+    title: '将 AAFE 旧版外层目录统一迁移到 .aafe/',
+    async detect({ root }) {
+      const changes = [];
+      for (const [from, to] of LEGACY_LAYOUT) {
+        if (await pathExists(path.join(root, from))) {
+          changes.push({ action: 'relocate', from, to, detail: '合并到单一 .aafe 目录；冲突内容保留副本并登记，不静默覆盖' });
+        }
+      }
+      return changes.length > 0 ? { changes } : null;
+    },
+    async apply({ root }, plan) {
+      for (const change of plan.changes) {
+        await relocateLayoutPath(root, change.from, change.to);
+      }
+      await rewriteUnifiedConfig(root);
+      await rewriteProjectReferences(root);
+    }
+  },
+  {
+    id: 'analyze-under-single-aafe-layout',
+    title: '将旧版 .aafe 根分析产物收敛到 .aafe/analyze',
+    async detect({ root }) {
+      const config = await readJson(path.join(root, CONFIG_FILE));
+      const entries = ['manifest.json', 'index.json', 'modules', 'knowledge', 'graphs'];
+      const changes = [];
+      for (const entry of entries) {
+        const from = `.aafe/${entry}`;
+        if (await pathExists(path.join(root, from))) {
+          changes.push({ action: 'relocate', from, to: `.aafe/analyze/${entry}`, detail: '分析产物与配置/Task 状态分层' });
+        }
+      }
+      if (config?.analyze?.output === '.aafe') {
+        changes.push({ action: 'rewrite-config', from: `${CONFIG_FILE} → analyze.output=.aafe`, to: `${CONFIG_FILE} → analyze.output=.aafe/analyze` });
+      }
+      return changes.length > 0 ? { changes } : null;
+    },
+    async apply({ root }, plan) {
+      for (const change of plan.changes.filter((item) => item.action === 'relocate')) {
+        await relocate(path.join(root, change.from), path.join(root, change.to));
+      }
+      const file = path.join(root, CONFIG_FILE);
+      const config = await readJson(file);
+      if (config?.analyze?.output === '.aafe') {
+        config.analyze.output = '.aafe/analyze';
+        await writeJson(file, config);
+      }
+    }
+  },
+  {
+    id: 'single-aafe-gitignore-policy',
+    title: '更新 .gitignore：忽略完整 .aafe AI Coding 工作目录',
+    async detect({ root }) {
+      const file = path.join(root, '.gitignore');
+      const text = await readText(file);
+      if (!text) return null;
+      const hasUnifiedRule = /^\.aafe\/$/m.test(text);
+      const hasPartialRule = /^\.aafe\/\*$/m.test(text) || /^!\.aafe\//m.test(text);
+      const hasLegacyRules = /^(?:\.ai-agent\/|\.aafe-memory\/|\.docs\/|openspec\/)$/m.test(text);
+      if (hasUnifiedRule && !hasPartialRule && !hasLegacyRules) return null;
+      return {
+        changes: [{
+          action: 'rewrite-gitignore',
+          from: '.gitignore 旧 AAFE 目录规则',
+          to: '.aafe/',
+          detail: 'Runtime、配置、记忆、分析和 OpenSpec/SDD 均为本地 AI Coding 状态'
+        }]
+      };
+    },
+    async apply({ root }) {
+      const file = path.join(root, '.gitignore');
+      const original = await readText(file);
+      const retained = original.split(/\r?\n/).filter((line) =>
+        !['.aafe/', '.aafe/*', '!.aafe/sdd/', '!.aafe/sdd/**', '.ai-agent/', '.aafe-memory/', '.docs/', 'openspec/'].includes(line.trim()));
+      const oldMarker = '# AAFE: local generated state is ignored; shared SDD specs are versioned.';
+      const marker = '# AAFE: local AI Coding state; do not commit.';
+      const block = [marker, '.aafe/'];
+      const withoutOldBlock = retained.filter((line) => line.trim() !== oldMarker
+        && line.trim() !== marker
+        && line.trim() !== '.aafe/*'
+        && line.trim() !== '!.aafe/sdd/'
+        && line.trim() !== '!.aafe/sdd/**');
+      await writeFile(file, `${withoutOldBlock.join('\n').replace(/\n+$/, '')}\n${block.join('\n')}\n`, 'utf8');
+    }
+  },
+  {
+    id: 'untrack-aafe-local-state',
+    title: '从 Git 索引移除历史追踪的 .aafe 本地状态',
+    async detect({ root }) {
+      const tracked = await trackedAafeFiles(root);
+      if (tracked.length === 0) return null;
+      return {
+        changes: [{
+          action: 'git-untrack',
+          from: `${tracked.length} 个已追踪的 .aafe 文件`,
+          to: '.aafe/ 仅保留在本地',
+          detail: '只更新 Git 索引，不删除工作区文件'
+        }]
+      };
+    },
+    async apply({ root }) {
+      try {
+        await execFileAsync('git', ['rm', '-r', '--cached', '--ignore-unmatch', '.aafe'], { cwd: root });
+      } catch (error) {
+        if (!/not a git repository/i.test(`${error?.stderr ?? error?.message ?? ''}`)) throw error;
+      }
+    }
+  },
+  {
     id: 'superseded-flat-ddd-skills',
-    title: '移除已被 .ai-agent/ddd/ 取代的扁平 DDD 技能文件',
+    title: '移除已被 .aafe/runtime/ddd/ 取代的扁平 DDD 技能文件',
     async detect({ root }) {
       // Only clean up once the replacement is actually installed, so a partial
       // or failed update never leaves the project with neither copy.
@@ -60,7 +181,7 @@ export const MIGRATIONS = [
       for (const name of SUPERSEDED_FLAT_DDD_SKILLS) {
         const rel = `${RUNTIME_DIR}/skills/${name}`;
         if (await pathExists(path.join(root, rel))) {
-          changes.push({ action: 'remove', from: rel, to: null, detail: '由 .ai-agent/ddd/skills/ 取代' });
+          changes.push({ action: 'remove', from: rel, to: null, detail: '由 .aafe/runtime/ddd/skills/ 取代' });
         }
       }
       return changes.length > 0 ? { changes } : null;
@@ -159,7 +280,7 @@ export const MIGRATIONS = [
 
   {
     id: 'analyze-llm-agents',
-    title: '将废弃的 analyze.llm.agents 接线迁移到 .aafe.agents.json',
+    title: '将废弃的 analyze.llm.agents 接线迁移到 .aafe/agents.json',
     async detect({ root }) {
       const config = await readJson(path.join(root, CONFIG_FILE));
       const legacy = config?.analyze?.llm?.agents;
@@ -257,6 +378,62 @@ export const MIGRATIONS = [
   }
 ];
 
+async function rewriteUnifiedConfig(root) {
+  const file = path.join(root, CONFIG_FILE);
+  let config = await readJson(file);
+  if (!config || typeof config !== 'object') return;
+  config = rewriteLegacyValues(config);
+  config.runtime = RUNTIME_DIR;
+  if (config.memory && typeof config.memory === 'object') {
+    config.memory.path = rewriteLegacyPath(config.memory.path, '.aafe/memory');
+    if (typeof config.memory.log === 'string') config.memory.log = rewriteLegacyPath(config.memory.log, config.memory.log);
+  }
+  if (config.projectKnowledge && typeof config.projectKnowledge === 'object') {
+    for (const key of ['entry', 'skillsPath', 'index']) {
+      config.projectKnowledge[key] = rewriteLegacyPath(config.projectKnowledge[key], config.projectKnowledge[key]);
+    }
+  }
+  if (config.sdd && typeof config.sdd === 'object') {
+    config.sdd.root = rewriteLegacyPath(config.sdd.root, '.aafe/sdd');
+  }
+  if (config.taskCompletion && typeof config.taskCompletion.log === 'string') {
+    config.taskCompletion.log = rewriteLegacyPath(config.taskCompletion.log, config.taskCompletion.log);
+  }
+  await writeJson(file, config);
+}
+
+async function trackedAafeFiles(root) {
+  try {
+    const { stdout } = await execFileAsync('git', ['ls-files', '--', '.aafe'], { cwd: root });
+    return stdout.split(/\r?\n/).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function rewriteLegacyValues(value) {
+  if (Array.isArray(value)) return value.map(rewriteLegacyValues);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, rewriteLegacyValues(child)]));
+  }
+  if (typeof value !== 'string') return value;
+  return value
+    .replaceAll('.aafe.config.json', '.aafe/config.json')
+    .replaceAll('.aafe.agents.json', '.aafe/agents.json')
+    .replaceAll('.aafe-memory', '.aafe/memory')
+    .replaceAll('.ai-agent', '.aafe/runtime')
+    .replaceAll('openspec', '.aafe/sdd');
+}
+
+function rewriteLegacyPath(value, fallback) {
+  if (typeof value !== 'string' || !value) return fallback;
+  return value
+    .replace(/^\.ai-agent(?=\/|$)/, '.aafe/runtime')
+    .replace(/^\.aafe-memory(?=\/|$)/, '.aafe/memory')
+    .replace(/^\.docs(?=\/|$)/, '.aafe/docs')
+    .replace(/^openspec(?=\/|$)/, '.aafe/sdd');
+}
+
 /**
  * Works out which migrations apply without touching the project.
  *
@@ -351,6 +528,82 @@ export async function relocate(from, to) {
     await rm(from, { force: true });
   }
   return [to];
+}
+
+/**
+ * Lossless variant used by the single-directory upgrade.
+ *
+ * A destination collision is not proof that the source is stale: projects
+ * commonly extend generated rules and keep local E2E adapters beside them.
+ * Identical files are deduplicated; divergent files are retained under a
+ * stable conflict path and recorded for the following bootstrap merge.
+ */
+async function relocateLayoutPath(root, fromRel, toRel) {
+  const from = path.join(root, fromRel);
+  const to = path.join(root, toRel);
+  const info = await statOrNull(from);
+  if (!info) return [];
+  if (info.isDirectory()) {
+    const moved = [];
+    for (const entry of await readdir(from)) {
+      moved.push(...await relocateLayoutPath(root, path.join(fromRel, entry), path.join(toRel, entry)));
+    }
+    await rm(from, { recursive: true, force: true });
+    return moved;
+  }
+  if (!(await pathExists(to))) return relocate(from, to);
+
+  const [source, target] = await Promise.all([readFile(from), readFile(to)]);
+  if (source.equals(target)) {
+    await rm(from, { force: true });
+    return [];
+  }
+
+  const digest = createHash('sha256').update(source).digest('hex').slice(0, 12);
+  const conflictRel = path.join('.aafe/migrations/single-aafe-directory-layout/conflicts', `${toRel}.${digest}.legacy`);
+  const conflict = path.join(root, conflictRel);
+  await mkdir(path.dirname(conflict), { recursive: true });
+  if (!(await pathExists(conflict))) await copyFile(from, conflict);
+  await appendMigrationConflict(root, { from: fromRel, to: toRel, preservedAt: conflictRel, digest });
+  await rm(from, { force: true });
+  return [conflict];
+}
+
+async function appendMigrationConflict(root, entry) {
+  const file = path.join(root, '.aafe/migrations/single-aafe-directory-layout/conflicts.jsonl');
+  await mkdir(path.dirname(file), { recursive: true });
+  const previous = await readText(file);
+  const line = JSON.stringify(entry);
+  if (!previous.split(/\r?\n/).includes(line)) await appendFile(file, `${line}\n`, 'utf8');
+}
+
+async function rewriteProjectReferences(root) {
+  const candidates = [
+    '.aafe', '.cursor', 'package.json',
+    'local.settings.e2e.js', 'local.settings.e2e.cjs',
+    'local.settings.e2e.aafe.js', 'local.settings.e2e.aafe.cjs',
+    'aafe.e2e.webpack.js', 'aafe.e2e.webpack.cjs'
+  ];
+  for (const rel of candidates) await rewriteReferencePath(path.join(root, rel));
+}
+
+async function rewriteReferencePath(target) {
+  if (target.split(path.sep).includes('migrations')) return;
+  const info = await statOrNull(target);
+  if (!info) return;
+  if (info.isDirectory()) {
+    for (const entry of await readdir(target)) await rewriteReferencePath(path.join(target, entry));
+    return;
+  }
+  if (!/\.(?:md|mdc|json|ya?ml|c?js|mjs|sh|cmd)$/i.test(target)) return;
+  const original = await readText(target);
+  const next = original
+    .replaceAll('.aafe.config.json', '.aafe/config.json')
+    .replaceAll('.aafe.agents.json', '.aafe/agents.json')
+    .replaceAll('.aafe-memory', '.aafe/memory')
+    .replaceAll('.ai-agent', '.aafe/runtime')
+    .replaceAll('openspec', '.aafe/sdd');
+  if (next !== original) await writeFile(target, next, 'utf8');
 }
 
 /**

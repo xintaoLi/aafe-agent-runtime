@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export class FileSummaryCache {
-  constructor({ root = process.cwd(), output = '.aafe', summarizerVersion = '1', schemaVersion = '1' } = {}) {
+  constructor({ root = process.cwd(), output = '.aafe/analyze', summarizerVersion = '1', schemaVersion = '1' } = {}) {
     this.file = path.join(root, output, 'cache', 'file-summaries.json');
     this.summarizerVersion = summarizerVersion; this.schemaVersion = schemaVersion;
   }

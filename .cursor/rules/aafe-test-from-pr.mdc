@@ -5,7 +5,7 @@ alwaysApply: false
 
 # AAFE Test from PR（Pointer）
 
-Source of truth: `.ai-agent/skills/aafe-test-from-pr.md`
+Source of truth: `.aafe/runtime/skills/aafe-test-from-pr.md`
 
 用户要「分析此PR」「按 PR 补测试」「生成测试用例并执行e2e」或直接贴 PR/MR 链接时：
 

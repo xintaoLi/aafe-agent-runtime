@@ -1,4 +1,5 @@
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { runMigrations } from './migrate.js';
 import { taskCompletionHookScript } from './hookScripts.js';
 import path from 'node:path';
@@ -54,6 +55,7 @@ import { AGENTS_CONFIG_FILE, defaultAgentsConfig } from '../agent-platform/confi
 import { initializeE2eDev } from './e2eDevSetup.js';
 
 export async function bootstrapProject(root, detection, options = {}) {
+  const beforeWrite = await runMigrations(root);
   const plan = createTemplatePlan(detection, options);
   await writeRuntime(root, detection, options, plan);
   await writeConfig(root, detection, options, plan);
@@ -62,41 +64,54 @@ export async function bootstrapProject(root, detection, options = {}) {
   // keys, so they have to see the finished layout: the replacement tree must
   // already exist before its predecessor is removed, and `writeConfig` merges
   // the old config forward, so anything dropped earlier would just come back.
-  const migration = await runMigrations(root);
+  const afterWrite = await runMigrations(root);
   await writeEditorAdapters(root, detection, options, plan);
   await writePackageManifest(root, options, plan);
-  return { migration };
+  return { migration: mergeMigrationReports(beforeWrite, afterWrite) };
+}
+
+function mergeMigrationReports(...reports) {
+  const migrations = reports.flatMap((report) => report?.migrations ?? []);
+  return {
+    status: 'pass',
+    dryRun: false,
+    migrated: migrations.length,
+    migrations,
+    summary: migrations.length === 0
+      ? '没有需要迁移的历史文件或配置。'
+      : `已迁移 ${migrations.length} 项历史文件/配置到新位置。`
+  };
 }
 
 async function writeRuntime(root, detection, options, plan) {
   const files = runtimeFiles(detection, plan);
   for (const [rel, content] of Object.entries(files)) {
-    await writeIfAllowed(path.join(root, rel), content, options);
+    await writeGeneratedFile(root, rel, content, options);
   }
   // Flat installs: seed project-owned rules here. Layered installs seed in cursorLayer with workspace-relative paths.
   if (!options.workspaceLayout?.layeredEditors) {
     await writeIfAllowed(
-      path.join(root, '.ai-agent/rules/task-completion-impact.mdc'),
+      path.join(root, '.aafe/runtime/rules/task-completion-impact.mdc'),
       taskCompletionImpactProjectRuleMdc(),
       { ...options, force: false }
     );
     await writeIfAllowed(
-      path.join(root, '.ai-agent/rules/requirement-intake-analysis.mdc'),
+      path.join(root, '.aafe/runtime/rules/requirement-intake-analysis.mdc'),
       requirementIntakeProjectRuleMdc(),
       { ...options, force: false }
     );
     await writeIfAllowed(
-      path.join(root, '.ai-agent/rules/tapd-submit-backfill.mdc'),
+      path.join(root, '.aafe/runtime/rules/tapd-submit-backfill.mdc'),
       tapdSubmitProjectRuleMdc(),
       { ...options, force: false }
     );
     await writeIfAllowed(
-      path.join(root, '.ai-agent/rules/new-file-license.mdc'),
+      path.join(root, '.aafe/runtime/rules/new-file-license.mdc'),
       fileLicenseProjectRuleMdc(),
       { ...options, force: false }
     );
     await writeIfAllowed(
-      path.join(root, '.ai-agent/rules/workflow-mode.mdc'),
+      path.join(root, '.aafe/runtime/rules/workflow-mode.mdc'),
       workflowModeProjectRuleMdc(),
       { ...options, force: false }
     );
@@ -107,13 +122,13 @@ async function writeRuntime(root, detection, options, plan) {
 }
 
 async function writeConfig(root, _detection, options, plan) {
-  const existingConfig = parseConfigJson(await safeRead(path.join(root, '.aafe.config.json')));
+  const existingConfig = parseConfigJson(await safeRead(path.join(root, '.aafe/config.json')));
   const config = {
-    runtime: '.ai-agent',
+    runtime: '.aafe/runtime',
     template: options.template ?? 'complex',
     memory: {
       enabled: plan.memory,
-      path: '.aafe-memory',
+      path: '.aafe/memory',
       remote: {
         enabled: false,
         url: null,
@@ -153,13 +168,13 @@ async function writeConfig(root, _detection, options, plan) {
       command: 'aafe task-completion',
       steps: ['aafe knowledge update', 'aafe knowledge-web', 'aafe update', 'aafe doctor'],
       failClosed: false,
-      log: '.aafe-memory/knowledge-sync.jsonl'
+      log: '.aafe/memory/knowledge-sync.jsonl'
     },
     projectKnowledge: {
       enabled: true,
-      entry: '.ai-agent/project.md',
-      skillsPath: '.ai-agent/project-skills',
-      index: '.ai-agent/skill-index.md',
+      entry: '.aafe/runtime/project.md',
+      skillsPath: '.aafe/runtime/project-skills',
+      index: '.aafe/runtime/skill-index.md',
       loadMode: 'index-on-demand',
       editorPointersOnly: true
     },
@@ -169,10 +184,10 @@ async function writeConfig(root, _detection, options, plan) {
       manifestUrl: 'https://raw.githubusercontent.com/xintaoLi/aafe-agent-runtime/main/skills/manifest.json',
       defaultTarget: '$SIBOOT_WORKSPACE_PATH/skills',
       installCommand: 'aafe skills install <skill-name> --github',
-      boundary: 'Use only for Agent SKILLS download. Use init/update/analyze/doctor for project .ai-agent runtime.'
+      boundary: 'Use only for Agent SKILLS download. Use init/update/analyze/doctor for project .aafe/runtime runtime.'
     },
     analyze: {
-      output: '.aafe',
+      output: '.aafe/analyze',
       formats: ['json', 'jsonl', 'md', 'mmd'],
       maxDepth: 40,
       architecture: { enabled: true },
@@ -311,10 +326,10 @@ async function writeConfig(root, _detection, options, plan) {
       workspaceRoot: layout.workspaceRootRelative,
       moduleName: layout.moduleName,
       moduleRelativePath: layout.moduleRelativePath,
-      retainInInstallDir: ['.ai-agent', '.docs', '.aafe.config.json'],
+      retainInInstallDir: ['.aafe/runtime', '.aafe/docs', '.aafe/config.json'],
       editorOnlyAtWorkspaceRoot: true,
-      agentPrefix: `${layout.moduleRelativePath}/.ai-agent`,
-      docsPrefix: `${layout.moduleRelativePath}/.docs`,
+      agentPrefix: `${layout.moduleRelativePath}/.aafe/runtime`,
+      docsPrefix: `${layout.moduleRelativePath}/.aafe/docs`,
       editorLayers: Object.fromEntries(layeredEditorIds.map((id) => {
         const adapter = getEditorAdapter(id);
         return [id, adapter.layerPattern.replace('{module}', layout.moduleName)];
@@ -329,13 +344,13 @@ async function writeConfig(root, _detection, options, plan) {
     }
   }
 
-  await writeIfAllowed(path.join(root, '.aafe.config.json'), `${JSON.stringify(config, null, 2)}\n`, options);
+  await writeIfAllowed(path.join(root, '.aafe/config.json'), `${JSON.stringify(config, null, 2)}\n`, options);
   await writeAgentsConfig(root, options);
 }
 
 /**
  * Agent wiring lives in its own file so it can grow to dozens of agents
- * without bloating `.aafe.config.json`. Written only when missing, since
+ * without bloating `.aafe/config.json`. Written only when missing, since
  * enabling or repointing an agent is a project decision.
  */
 async function writeAgentsConfig(root, options) {
@@ -419,84 +434,84 @@ async function writeFlatCursorAdapters(root, options) {
 }
 
 async function writePackageManifest(root, options, plan) {
-  const content = `# AAFE Publishable Packs\n\nRecommended packages for this project:\n\n${packageRecommendations(plan).map((name) => `- ${name}`).join('\n')}\n\nThis file is generated from .aafe.config.json and documents the independent framework/scenario/editor packs that can be published later.\n`;
-  await writeIfAllowed(path.join(root, '.ai-agent/packs.md'), content, options);
+  const content = `# AAFE Publishable Packs\n\nRecommended packages for this project:\n\n${packageRecommendations(plan).map((name) => `- ${name}`).join('\n')}\n\nThis file is generated from .aafe/config.json and documents the independent framework/scenario/editor packs that can be published later.\n`;
+  await writeIfAllowed(path.join(root, '.aafe/runtime/packs.md'), content, options);
 }
 
 function runtimeFiles(_detection, plan) {
   const files = {
-    '.ai-agent/skill-index.md': skillIndex(),
-    '.ai-agent/runtime/engine.md': engine(),
-    '.ai-agent/runtime/router.yaml': router(),
-    '.ai-agent/runtime/gates.yaml': gates(),
-    '.ai-agent/runtime/protocol.md': protocol(),
-    '.ai-agent/runtime/memory.md': memoryRuntime(),
-    '.ai-agent/skills/memory-recaller.md': memoryRecallerSkill(),
-    '.ai-agent/skills/memory-writer.md': memoryWriterSkill(),
-    '.ai-agent/skills/experience-recorder.md': experienceRecorderSkill(),
-    '.ai-agent/skills/project-architecture-analyzer.md': projectArchitectureAnalyzerSkill(),
-    '.ai-agent/skills/architecture-on-demand.md': architectureOnDemandSkillTemplate(),
-    '.ai-agent/skills/dataflow-on-demand.md': dataflowOnDemandSkillTemplate(),
-    '.ai-agent/skills/downloadable-skills-installer.md': downloadableSkillsInstallerSkill(),
-    '.aafe-memory/index.md': memoryIndex(),
-    '.aafe-memory/project-design.md': memoryProjectDesign(),
-    '.aafe-memory/components.md': memoryComponents(),
-    '.aafe-memory/development-habits.md': memoryDevelopmentHabits(),
-    '.aafe-memory/conventions.md': memoryConventions(),
-    '.aafe-memory/decisions.md': memoryDecisions(),
-    '.aafe-memory/experience.md': memoryExperience(),
-    '.aafe-memory/project-architecture.md': memoryProjectArchitecture(),
-    '.aafe-memory/learnings.jsonl': '',
-    ...dddRuntimeFiles('.ai-agent'),
-    ...patternRuntimeFiles('.ai-agent'),
-    ...sddRuntimeFiles('.ai-agent'),
-    ...memoryDiagnosisRuntimeFiles('.ai-agent'),
-    '.ai-agent/scenarios/ddd.md': dddPack(),
-    '.ai-agent/skills/architect.md': architectSkill(),
-    '.ai-agent/skills/module-decomposer.md': decomposerSkill(),
-    '.ai-agent/skills/pattern-gate.md': patternGateSkill(),
-    '.ai-agent/skills/pattern-discovery.md': patternDiscoverySkill(),
-    '.ai-agent/skills/pattern-interviewer.md': patternInterviewerSkill(),
-    '.ai-agent/skills/pattern-selector.md': selectorSkill(),
-    '.ai-agent/skills/pattern-composer.md': patternComposerSkill(),
-    '.ai-agent/skills/module-pattern-selector.md': modulePatternSelectorSkill(),
-    '.ai-agent/skills/pattern-anti-pattern-audit.md': patternAntiPatternAuditSkill(),
-    '.ai-agent/skills/pattern-validator.md': patternValidatorSkill(),
-    '.ai-agent/skills/ddd-pattern-bridge.md': dddPatternBridgeSkill(),
-    '.ai-agent/skills/pattern-implementation-planner.md': patternImplementationPlannerSkill(),
-    '.ai-agent/scenarios/patterns.md': patternsPack(),
-    '.ai-agent/scenarios/complex.md': complexPack(),
-    '.ai-agent/skills/evolution-predictor.md': predictorSkill(),
-    '.ai-agent/skills/refactor-critic.md': criticSkill(),
-    '.ai-agent/skills/architecture-impact-test-forecast.md': architectureImpactTestForecastSkill(),
-    '.ai-agent/skills/requirement-intake-analysis.md': requirementIntakeAnalysisSkill(),
-    '.ai-agent/skills/incident-context-analysis.md': incidentContextAnalysisSkill(),
-    '.ai-agent/skills/minimal-convergent-self-test.md': minimalConvergentSelfTestSkill(),
-    '.ai-agent/skills/aafe-test-from-pr.md': aafeTestFromPrSkillContent('.ai-agent'),
-    '.ai-agent/skills/tapd-submit-backfill.md': tapdSubmitBackfillSkill(),
-    '.ai-agent/skills/repo-submit.md': repoSubmitSkill(),
-    '.ai-agent/skills/workflow-mode.md': workflowModeSkill(),
-    '.ai-agent/skills/knowledge-center-updater.md': knowledgeCenterUpdaterSkill(),
-    '.ai-agent/skills/adr-generator.md': adrSkill(),
-    '.ai-agent/pipelines/feature.yaml': featurePipeline(),
-    '.ai-agent/pipelines/domain-feature.yaml': domainFeaturePipeline(),
-    '.ai-agent/pipelines/pattern-feature.yaml': patternFeaturePipeline(),
-    '.ai-agent/pipelines/memory-diagnosis.yaml': memoryDiagnosisPipeline(),
-    '.ai-agent/pipelines/refactor.yaml': refactorPipeline(),
-    '.ai-agent/pipelines/bugfix.yaml': bugfixPipeline(),
-    '.ai-agent/pipelines/performance.yaml': performancePipeline(),
-    '.ai-agent/frameworks/react.md': reactPack(),
-    '.ai-agent/frameworks/next.md': nextPack(),
-    '.ai-agent/frameworks/vue.md': vuePack(),
-    '.ai-agent/frameworks/monorepo.md': monorepoPack(),
-    '.ai-agent/scenarios/admin.md': adminPack(),
-    '.ai-agent/scenarios/dashboard.md': dashboardPack(),
-    '.ai-agent/scenarios/workflow.md': workflowPack(),
-    '.ai-agent/scenarios/graph.md': graphPack()
+    '.aafe/runtime/skill-index.md': skillIndex(),
+    '.aafe/runtime/runtime/engine.md': engine(),
+    '.aafe/runtime/runtime/router.yaml': router(),
+    '.aafe/runtime/runtime/gates.yaml': gates(),
+    '.aafe/runtime/runtime/protocol.md': protocol(),
+    '.aafe/runtime/runtime/memory.md': memoryRuntime(),
+    '.aafe/runtime/skills/memory-recaller.md': memoryRecallerSkill(),
+    '.aafe/runtime/skills/memory-writer.md': memoryWriterSkill(),
+    '.aafe/runtime/skills/experience-recorder.md': experienceRecorderSkill(),
+    '.aafe/runtime/skills/project-architecture-analyzer.md': projectArchitectureAnalyzerSkill(),
+    '.aafe/runtime/skills/architecture-on-demand.md': architectureOnDemandSkillTemplate(),
+    '.aafe/runtime/skills/dataflow-on-demand.md': dataflowOnDemandSkillTemplate(),
+    '.aafe/runtime/skills/downloadable-skills-installer.md': downloadableSkillsInstallerSkill(),
+    '.aafe/memory/index.md': memoryIndex(),
+    '.aafe/memory/project-design.md': memoryProjectDesign(),
+    '.aafe/memory/components.md': memoryComponents(),
+    '.aafe/memory/development-habits.md': memoryDevelopmentHabits(),
+    '.aafe/memory/conventions.md': memoryConventions(),
+    '.aafe/memory/decisions.md': memoryDecisions(),
+    '.aafe/memory/experience.md': memoryExperience(),
+    '.aafe/memory/project-architecture.md': memoryProjectArchitecture(),
+    '.aafe/memory/learnings.jsonl': '',
+    ...dddRuntimeFiles('.aafe/runtime'),
+    ...patternRuntimeFiles('.aafe/runtime'),
+    ...sddRuntimeFiles('.aafe/runtime'),
+    ...memoryDiagnosisRuntimeFiles('.aafe/runtime'),
+    '.aafe/runtime/scenarios/ddd.md': dddPack(),
+    '.aafe/runtime/skills/architect.md': architectSkill(),
+    '.aafe/runtime/skills/module-decomposer.md': decomposerSkill(),
+    '.aafe/runtime/skills/pattern-gate.md': patternGateSkill(),
+    '.aafe/runtime/skills/pattern-discovery.md': patternDiscoverySkill(),
+    '.aafe/runtime/skills/pattern-interviewer.md': patternInterviewerSkill(),
+    '.aafe/runtime/skills/pattern-selector.md': selectorSkill(),
+    '.aafe/runtime/skills/pattern-composer.md': patternComposerSkill(),
+    '.aafe/runtime/skills/module-pattern-selector.md': modulePatternSelectorSkill(),
+    '.aafe/runtime/skills/pattern-anti-pattern-audit.md': patternAntiPatternAuditSkill(),
+    '.aafe/runtime/skills/pattern-validator.md': patternValidatorSkill(),
+    '.aafe/runtime/skills/ddd-pattern-bridge.md': dddPatternBridgeSkill(),
+    '.aafe/runtime/skills/pattern-implementation-planner.md': patternImplementationPlannerSkill(),
+    '.aafe/runtime/scenarios/patterns.md': patternsPack(),
+    '.aafe/runtime/scenarios/complex.md': complexPack(),
+    '.aafe/runtime/skills/evolution-predictor.md': predictorSkill(),
+    '.aafe/runtime/skills/refactor-critic.md': criticSkill(),
+    '.aafe/runtime/skills/architecture-impact-test-forecast.md': architectureImpactTestForecastSkill(),
+    '.aafe/runtime/skills/requirement-intake-analysis.md': requirementIntakeAnalysisSkill(),
+    '.aafe/runtime/skills/incident-context-analysis.md': incidentContextAnalysisSkill(),
+    '.aafe/runtime/skills/minimal-convergent-self-test.md': minimalConvergentSelfTestSkill(),
+    '.aafe/runtime/skills/aafe-test-from-pr.md': aafeTestFromPrSkillContent('.aafe/runtime'),
+    '.aafe/runtime/skills/tapd-submit-backfill.md': tapdSubmitBackfillSkill(),
+    '.aafe/runtime/skills/repo-submit.md': repoSubmitSkill(),
+    '.aafe/runtime/skills/workflow-mode.md': workflowModeSkill(),
+    '.aafe/runtime/skills/knowledge-center-updater.md': knowledgeCenterUpdaterSkill(),
+    '.aafe/runtime/skills/adr-generator.md': adrSkill(),
+    '.aafe/runtime/pipelines/feature.yaml': featurePipeline(),
+    '.aafe/runtime/pipelines/domain-feature.yaml': domainFeaturePipeline(),
+    '.aafe/runtime/pipelines/pattern-feature.yaml': patternFeaturePipeline(),
+    '.aafe/runtime/pipelines/memory-diagnosis.yaml': memoryDiagnosisPipeline(),
+    '.aafe/runtime/pipelines/refactor.yaml': refactorPipeline(),
+    '.aafe/runtime/pipelines/bugfix.yaml': bugfixPipeline(),
+    '.aafe/runtime/pipelines/performance.yaml': performancePipeline(),
+    '.aafe/runtime/frameworks/react.md': reactPack(),
+    '.aafe/runtime/frameworks/next.md': nextPack(),
+    '.aafe/runtime/frameworks/vue.md': vuePack(),
+    '.aafe/runtime/frameworks/monorepo.md': monorepoPack(),
+    '.aafe/runtime/scenarios/admin.md': adminPack(),
+    '.aafe/runtime/scenarios/dashboard.md': dashboardPack(),
+    '.aafe/runtime/scenarios/workflow.md': workflowPack(),
+    '.aafe/runtime/scenarios/graph.md': graphPack()
   };
 
   if (!plan.scenarios.includes('graph')) {
-    files['.ai-agent/pipelines/graph-feature.yaml'] = graphFeaturePipeline();
+    files['.aafe/runtime/pipelines/graph-feature.yaml'] = graphFeaturePipeline();
   }
   return files;
 }
@@ -506,7 +521,7 @@ async function writeProjectKnowledgeScaffold(root, detection, options) {
   const projectName = detection?.packageName ?? path.basename(root);
 
   await writeIfAllowed(
-    path.join(root, '.ai-agent/project.md'),
+    path.join(root, '.aafe/runtime/project.md'),
     projectKnowledgeEntry(projectName, detection),
     preserve
   );
@@ -521,7 +536,7 @@ async function writeProjectKnowledgeScaffold(root, detection, options) {
 
   for (const [domain, content] of domains) {
     await writeIfAllowed(
-      path.join(root, `.ai-agent/project-skills/${domain}/SKILL.md`),
+      path.join(root, `.aafe/runtime/project-skills/${domain}/SKILL.md`),
       content,
       preserve
     );
@@ -537,15 +552,15 @@ This file is **project-owned**. \`aafe init\` / \`aafe update\` create it only w
 ## Quick Map
 
 - Framework: \`${framework}\`
-- Runtime: \`.ai-agent/\`
-- Analyze output: see \`.aafe.config.json\` → \`analyze.output\` (default \`.aafe/\`)
-- Human architecture docs: \`.docs/\` (Knowledge Center source)
+- Runtime: \`.aafe/runtime/\`
+- Analyze output: see \`.aafe/config.json\` → \`analyze.output\` (default \`.aafe/\`)
+- Human architecture docs: \`.aafe/docs/\` (Knowledge Center source)
 
 ## How to Use Project Skills
 
-1. Read \`.ai-agent/skill-index.md\` first.
+1. Read \`.aafe/runtime/skill-index.md\` first.
 2. Read this file for project-specific routing.
-3. Load only the matching \`.ai-agent/project-skills/<domain>/SKILL.md\`:
+3. Load only the matching \`.aafe/runtime/project-skills/<domain>/SKILL.md\`:
    - architecture → routes / modules / boundaries
    - components → UI / Vue / React components
    - api-services → request / API / adapters
@@ -585,9 +600,9 @@ description: Project architecture map — routes, modules, boundaries. Use WHEN 
 
 ## Protocol
 
-1. Read \`.ai-agent/project.md\` Quick Map.
-2. Read \`.ai-agent/skills/project-architecture-locator.md\` if present.
-3. For deep facts: \`.ai-agent/skills/architecture-on-demand.md\` against analyze output (default \`.aafe/\`).
+1. Read \`.aafe/runtime/project.md\` Quick Map.
+2. Read \`.aafe/runtime/skills/project-architecture-locator.md\` if present.
+3. For deep facts: \`.aafe/runtime/skills/architecture-on-demand.md\` against analyze output (default \`.aafe/\`).
 4. Do not invent DDD layers; prefer static facts + evidence.
 
 ## Maintain
@@ -684,8 +699,8 @@ description: How to grow project.md and project-skills after architecture or dom
 ## Protocol
 
 1. Run \`aafe analyze\` to refresh machine facts under analyze output.
-2. Update \`.ai-agent/project.md\` Quick Map if entry/domains changed.
-3. Update only the affected \`.ai-agent/project-skills/<domain>/SKILL.md\`.
+2. Update \`.aafe/runtime/project.md\` Quick Map if entry/domains changed.
+3. Update only the affected \`.aafe/runtime/project-skills/<domain>/SKILL.md\`.
 4. Do not copy knowledge into editor directories (\`.cursor\`, etc.).
 
 ## Maintain
@@ -712,6 +727,56 @@ async function writeIfAllowed(filePath, content, options) {
   if (!options.force && fileExists) return;
   if (fileExists && previous === content) return;
   await writeFile(filePath, content);
+}
+
+const CUSTOM_BLOCK = /<!--\s*AAFE:CUSTOM:start(?:\s+([^>]+?))?\s*-->([\s\S]*?)<!--\s*AAFE:CUSTOM:end\s*-->/gi;
+
+async function writeGeneratedFile(root, rel, latest, options) {
+  const filePath = path.join(root, rel);
+  await mkdir(path.dirname(filePath), { recursive: true });
+  const fileExists = await exists(filePath);
+  if (!fileExists || !options.force) return writeIfAllowed(filePath, latest, options);
+
+  const previous = await safeRead(filePath);
+  if (previous === latest) return;
+  const merged = mergeCustomBlocks(previous, latest);
+  await preserveGeneratedConflict(root, rel, previous, merged !== latest ? 'custom-blocks-merged' : 'manual-merge-required');
+  await writeFile(filePath, merged);
+}
+
+function mergeCustomBlocks(previous, latest) {
+  const blocks = [...previous.matchAll(CUSTOM_BLOCK)];
+  if (blocks.length === 0) return latest;
+  let merged = latest;
+  for (const match of blocks) {
+    const key = (match[1] ?? '').trim();
+    const block = match[0];
+    if (key) {
+      const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const slot = new RegExp(`<!--\\s*AAFE:CUSTOM:start\\s+${escaped}\\s*-->[\\s\\S]*?<!--\\s*AAFE:CUSTOM:end\\s*-->`, 'i');
+      if (slot.test(merged)) {
+        merged = merged.replace(slot, block);
+        continue;
+      }
+    }
+    if (!merged.includes(block)) merged = `${merged.trimEnd()}\n\n${block}\n`;
+  }
+  return merged;
+}
+
+async function preserveGeneratedConflict(root, rel, previous, resolution) {
+  const digest = createHash('sha256').update(previous).digest('hex').slice(0, 12);
+  const preservedRel = path.join('.aafe/migrations/generated-conflicts', `${rel}.${digest}.legacy`);
+  const preserved = path.join(root, preservedRel);
+  await mkdir(path.dirname(preserved), { recursive: true });
+  if (!(await exists(preserved))) await writeFile(preserved, previous);
+  const report = path.join(root, '.aafe/migrations/generated-conflicts.jsonl');
+  const entry = JSON.stringify({ file: rel, preservedAt: preservedRel, digest, resolution });
+  const current = await safeRead(report);
+  if (!current.split(/\r?\n/).includes(entry)) {
+    await mkdir(path.dirname(report), { recursive: true });
+    await appendFile(report, `${entry}\n`, 'utf8');
+  }
 }
 function isMemoryFile(filePath) {
   return filePath.split(path.sep).includes('memory');
@@ -747,23 +812,23 @@ function skillIndex() {
 
 This file is generated by @aafe/agent-runtime and is safe to refresh with \`aafe update\`.
 It is the thin routing protocol for project knowledge. Project-specific knowledge remains in
-\`.ai-agent/project.md\` and \`.ai-agent/project-skills/**\`.
+\`.aafe/runtime/project.md\` and \`.aafe/runtime/project-skills/**\`.
 
 ## Default loading order for every task
 
-1. Read this file first: \`.ai-agent/skill-index.md\`.
-2. If present, read \`.ai-agent/project.md\` for the project quick map and domain routing hints.
-2b. Read \`.aafe.config.json\` → \`mode.workflow\` (default \`ask\`). Load \`.ai-agent/skills/workflow-mode.md\`
+1. Read this file first: \`.aafe/runtime/skill-index.md\`.
+2. If present, read \`.aafe/runtime/project.md\` for the project quick map and domain routing hints.
+2b. Read \`.aafe/config.json\` → \`mode.workflow\` (default \`ask\`). Load \`.aafe/runtime/skills/workflow-mode.md\`
    before the first interactive gate (需求澄清 / Plan / 影响分析 / Commit / PR / TAPD 回填).
 3. If the task is about architecture, self-update, project rules, or knowledge maintenance, load the matching
-   project skill from \`.ai-agent/project-skills/<domain>/SKILL.md\` when it exists.
+   project skill from \`.aafe/runtime/project-skills/<domain>/SKILL.md\` when it exists.
 4. For non-trivial frontend feature/refactor/bugfix/performance work, then enter the AAFE runtime:
-   - \`.ai-agent/runtime/engine.md\`
-   - \`.ai-agent/runtime/router.yaml\`
-   - selected \`.ai-agent/pipelines/*.yaml\`
-   - \`.ai-agent/runtime/gates.yaml\`
+   - \`.aafe/runtime/runtime/engine.md\`
+   - \`.aafe/runtime/runtime/router.yaml\`
+   - selected \`.aafe/runtime/pipelines/*.yaml\`
+   - \`.aafe/runtime/runtime/gates.yaml\`
 
-${taskSpineMarkdown('.ai-agent')}
+${taskSpineMarkdown('.aafe/runtime')}
 
 ## On-demand project skill loading
 
@@ -772,33 +837,33 @@ Load only the domain skill that matches the current task. Common domain hints:
 - components / UI / Vue / React / TSX / global components / registration -> components skill
 - hooks / composables / stateful behavior / side effects -> hooks or composables skill
 - services / API / request / data access / client adapter -> api-services skill
-- routes / pages / module boundaries / architecture map -> architecture skill or \`.ai-agent/skills/architecture-on-demand.md\`
-- entry / build tool / AST module map -> \`.ai-agent/skills/project-architecture-locator.md\` then architecture-on-demand
-- dataflow / store / API flow / impact edges -> \`.ai-agent/skills/dataflow-on-demand.md\`
-- quoted chat records / production URLs / “分析这里的问题” -> \`.ai-agent/skills/incident-context-analysis.md\`
+- routes / pages / module boundaries / architecture map -> architecture skill or \`.aafe/runtime/skills/architecture-on-demand.md\`
+- entry / build tool / AST module map -> \`.aafe/runtime/skills/project-architecture-locator.md\` then architecture-on-demand
+- dataflow / store / API flow / impact edges -> \`.aafe/runtime/skills/dataflow-on-demand.md\`
+- quoted chat records / production URLs / “分析这里的问题” -> \`.aafe/runtime/skills/incident-context-analysis.md\`
 - conventions / coding patterns / lint / tests -> coding-patterns or conventions skill
 - knowledge update / project skill maintenance / self-growing docs -> self-update skill
 
 ## DDD is opt-in
 
-Load \`.ai-agent/ddd/**\` **only** when the user explicitly asks for Domain-Driven Design.
+Load \`.aafe/runtime/ddd/**\` **only** when the user explicitly asks for Domain-Driven Design.
 Entity, Aggregate, Repository, Service, Domain or Clean Architecture appearing in the codebase
-is never enough. Start at \`.ai-agent/ddd/rules/ddd-gate.md\`, or run \`aafe ddd gate "<request>"\`;
-if the gate says disabled, do not read any other file under \`.ai-agent/ddd/\`.
+is never enough. Start at \`.aafe/runtime/ddd/rules/ddd-gate.md\`, or run \`aafe ddd gate "<request>"\`;
+if the gate says disabled, do not read any other file under \`.aafe/runtime/ddd/\`.
 
 ## SDD is part of feature delivery
 
-Load \`.ai-agent/sdd/**\` for feature work unless \`.aafe.config.json → sdd.enabled\` is explicitly
+Load \`.aafe/runtime/sdd/**\` for feature work unless \`.aafe/config.json → sdd.enabled\` is explicitly
 false. Explicit SDD/OpenSpec/spec-driven work and \`aafe sdd\` commands also activate it. Start at
-\`.ai-agent/sdd/SKILL.md\`; SDD planning is fused into the feature pipeline rather than routed separately.
+\`.aafe/runtime/sdd/SKILL.md\`; SDD planning is fused into the feature pipeline rather than routed separately.
 
 ## Frontend design patterns are opt-in
 
-Load \`.ai-agent/frontend-engineering/**\` **only** when the user explicitly asks for design-pattern
+Load \`.aafe/runtime/frontend-engineering/**\` **only** when the user explicitly asks for design-pattern
 work. factory, adapter, observer, strategy, singleton, store or reducer appearing in the codebase
-is never enough. Start at \`.ai-agent/frontend-engineering/rules/pattern-gate.md\`, or run
+is never enough. Start at \`.aafe/runtime/frontend-engineering/rules/pattern-gate.md\`, or run
 \`aafe pattern gate "<request>"\`; if the gate says disabled, do not read any other file under
-\`.ai-agent/frontend-engineering/\`.
+\`.aafe/runtime/frontend-engineering/\`.
 
 When enabled, identify problems first (\`aafe pattern discover\`), then compose — a project gets a
 minimum sufficient *composition* of patterns, never one pattern applied globally, and "no pattern
@@ -806,8 +871,8 @@ needed" is a valid answer.
 
 Deep analyze docs live under the configured output (default \`.aafe/\`, set \`analyze.output\` or \`--output=\`). Read \`manifest.json\` first; load only matched JSON slices. Never eagerly read entire graph JSONL.
 
-The exact project domains are owned by the project and should be discovered from \`.ai-agent/project.md\`
-and \`.ai-agent/project-skills/*/SKILL.md\` descriptions.
+The exact project domains are owned by the project and should be discovered from \`.aafe/runtime/project.md\`
+and \`.aafe/runtime/project-skills/*/SKILL.md\` descriptions.
 
 ## Commands you may run yourself
 
@@ -845,7 +910,7 @@ These commands mostly read and report. Writers: \`aafe analyze\` (refreshes anal
 ## Forbidden
 
 - Do not copy project knowledge into .cursor, .codebuddy, .vscode, .codex, .trace, .windsurf, or other editor directories.
-- Do not eagerly read every \`.ai-agent/project-skills/*/SKILL.md\` file.
+- Do not eagerly read every \`.aafe/runtime/project-skills/*/SKILL.md\` file.
 - Do not eagerly read every analyze output module/graph file.
 - Do not treat editor \`skills/ENTRY.md\` files as full knowledge; they are pointers to this index.
 - Do not inject full runtime files into session hooks; read runtime files on demand.
@@ -855,15 +920,15 @@ These commands mostly read and report. Writers: \`aafe analyze\` (refreshes anal
 
 Generated and refreshable by \`aafe update\`:
 - this file
-- \`.ai-agent/runtime/**\`
-- \`.ai-agent/pipelines/**\`
+- \`.aafe/runtime/runtime/**\`
+- \`.aafe/runtime/pipelines/**\`
 - editor adapter pointers and rules
 
 Project-owned and preserved by \`aafe update\`:
-- \`.ai-agent/project.md\`
-- \`.ai-agent/project-skills/**\`
-- \`.ai-agent/rules/**\`
-- \`.aafe-memory/**\`
+- \`.aafe/runtime/project.md\`
+- \`.aafe/runtime/project-skills/**\`
+- \`.aafe/runtime/rules/**\`
+- \`.aafe/memory/**\`
 `;
 }
 
@@ -1016,7 +1081,7 @@ Experience sedimentation rule:
 function memoryRecallerSkill() {
   return `# Skill: Memory Recaller
 
-Before architecture analysis, retrieve relevant project memory from .aafe-memory.
+Before architecture analysis, retrieve relevant project memory from .aafe/memory.
 
 Use memory to understand:
 - project design
@@ -1041,7 +1106,7 @@ Required artifacts:
 function memoryWriterSkill() {
   return `# Skill: Memory Writer
 
-After implementation or critique, write durable learnings into .aafe-memory.
+After implementation or critique, write durable learnings into .aafe/memory.
 
 Capture only stable project knowledge:
 - project design rules
@@ -1073,7 +1138,7 @@ Trigger condition:
 - The same problem has been handled three times and still exists or regresses.
 - A final solution has been verified as successful.
 
-Write to .aafe-memory/experience.md and learnings.jsonl with type=experience.
+Write to .aafe/memory/experience.md and learnings.jsonl with type=experience.
 
 Capture only:
 - problem signature
@@ -1119,10 +1184,10 @@ Generated artifacts:
 - configurable analyze output (default \`.aafe/\`, via \`analyze.output\` or \`--output=\`)
 - formats: default \`json,jsonl,md,mmd\` (Agent: json/jsonl; Human: mmd/md)
 - per-module slices under \`modules/<id>/\`
-- .ai-agent/skills/project-architecture-locator.md
-- .ai-agent/skills/architecture-on-demand.md
-- .ai-agent/skills/dataflow-on-demand.md
-- .aafe-memory/project-architecture.md
+- .aafe/runtime/skills/project-architecture-locator.md
+- .aafe/runtime/skills/architecture-on-demand.md
+- .aafe/runtime/skills/dataflow-on-demand.md
+- .aafe/memory/project-architecture.md
 
 Usage rules:
 1. Read project-architecture-locator.md first for route/component/module locating.
@@ -1130,7 +1195,7 @@ Usage rules:
 3. Agent reads JSON/JSONL; humans may open \`.mmd\` when enabled.
 4. For deep architecture, use architecture-on-demand.md.
 5. For dataflow, use dataflow-on-demand.md.
-6. For human architecture docs / Knowledge Center, still use project \`.docs\` via \`--architecture-docs\`.
+6. For human architecture docs / Knowledge Center, still use project \`.aafe/docs\` via \`--architecture-docs\`.
 7. Re-run aafe analyze after large routing, component or module changes.
 
 Required artifacts:
@@ -1187,7 +1252,7 @@ function downloadableSkillsInstallerSkill() {
 
 Install published AAFE Agent Skills from GitHub into a target Agent Skills directory.
 
-This skill is only for the GitHub Agent SKILLS download scenario. It must not be used to initialize or update \`.ai-agent\` inside a business project.
+This skill is only for the GitHub Agent SKILLS download scenario. It must not be used to initialize or update \`.aafe/runtime\` inside a business project.
 
 When to use:
 - The user wants to download an AAFE Skill from GitHub.
@@ -1196,7 +1261,7 @@ When to use:
 
 Do not use when:
 - The user wants a business project to install or update \`@aafe/agent-runtime\`.
-- The user wants to generate or refresh project \`.ai-agent/\`, \`.aafe.config.json\` or editor runtime files.
+- The user wants to generate or refresh project \`.aafe/runtime/\`, \`.aafe/config.json\` or editor runtime files.
 - For project runtime work, use \`aafe init\`, \`aafe update\`, \`aafe analyze\` and \`aafe doctor\` instead.
 
 Commands:
@@ -1359,7 +1424,7 @@ Steps:
 3. ambiguous -> ask the user. Do not activate silently.
 4. enabled -> continue to discovery, not to selection.
 
-Full rule: \`.ai-agent/frontend-engineering/rules/pattern-gate.md\`
+Full rule: \`.aafe/runtime/frontend-engineering/rules/pattern-gate.md\`
 
 Required artifacts:
 - pattern_decision
@@ -1421,7 +1486,7 @@ Distinguish:
 Auditing our own output is the only honest way to enforce ANTI-PATTERN-003
 (cost without payoff) and ANTI-PATTERN-004 (count is not quality).
 
-Catalog: \`.ai-agent/frontend-engineering/rules/anti-pattern.md\`
+Catalog: \`.aafe/runtime/frontend-engineering/rules/anti-pattern.md\`
 
 Required artifacts:
 - pattern_anti_patterns
@@ -1490,7 +1555,7 @@ Runs only after \`pattern-gate\` enabled the system and \`pattern-discovery\`
 identified the problems. Selecting before discovery is guessing.
 
 Candidates come from the 16 pattern domains in
-\`.ai-agent/frontend-engineering/rules/<domain>-rules.md\`, not from a fixed
+\`.aafe/runtime/frontend-engineering/rules/<domain>-rules.md\`, not from a fixed
 shortlist.
 
 Selection rules:
@@ -1587,15 +1652,15 @@ Required artifacts:
 }
 
 function architectureImpactTestForecastSkill() {
-  return architectureImpactTestForecastSkillContent('.ai-agent');
+  return architectureImpactTestForecastSkillContent('.aafe/runtime');
 }
 
 function minimalConvergentSelfTestSkill() {
-  return minimalConvergentSelfTestSkillContent('.ai-agent');
+  return minimalConvergentSelfTestSkillContent('.aafe/runtime');
 }
 
 function requirementIntakeAnalysisSkill() {
-  return requirementIntakeAnalysisSkillContent('.ai-agent');
+  return requirementIntakeAnalysisSkillContent('.aafe/runtime');
 }
 
 function incidentContextAnalysisSkill() {
@@ -1635,7 +1700,7 @@ This skill is read-only unless the user also requests implementation.
 }
 
 function tapdSubmitBackfillSkill() {
-  return tapdSubmitBackfillSkillContent('.ai-agent');
+  return tapdSubmitBackfillSkillContent('.aafe/runtime');
 }
 
 function parseConfigJson(text) {
@@ -1654,17 +1719,17 @@ After every feature, fix, refactor or architecture change:
 
 1. Run aafe knowledge update in the target project.
 2. Run aafe knowledge-web to refresh the modular visual Knowledge Web.
-3. Read the current .docs architecture sources and Mermaid diagrams.
-4. Update generated relationship views under .docs/aafe-generated/.
-4. Preserve original .docs documents and only update generated views automatically.
+3. Read the current .aafe/docs architecture sources and Mermaid diagrams.
+4. Update generated relationship views under .aafe/docs/aafe-generated/.
+4. Preserve original .aafe/docs documents and only update generated views automatically.
 5. Use the generated views as Knowledge Center input.
 6. Update the modular impact.html page with the current impact scope and recommended tests.
 7. Run the mandatory architecture impact and test forecast before reporting completion.
 
 Generated views:
-- .docs/aafe-generated/组件关系.md
-- .docs/aafe-generated/业务关系与数据流.md
-- .docs/aafe-generated/影响范围与测试预测.md
+- .aafe/docs/aafe-generated/组件关系.md
+- .aafe/docs/aafe-generated/业务关系与数据流.md
+- .aafe/docs/aafe-generated/影响范围与测试预测.md
 
 Do not claim that generated documentation is a complete business truth. Include source paths, scan version and unresolved conflicts.
 `;
@@ -2012,11 +2077,11 @@ Module pattern map:
 }
 
 function cursorSkillRouterRules() {
-  return '---\ndescription: AAFE Skill Index On-Demand Router\nalwaysApply: true\n---\n\n# AAFE Skill Index On-Demand Router\n\nFor every task in this repository:\n1. Read `.ai-agent/skill-index.md` first.\n2. Read `.ai-agent/project.md` only when repository context is needed.\n3. Read `.aafe.config.json` → `mode.workflow` (default `ask`). Load `.ai-agent/skills/workflow-mode.md` before the first interactive gate.\n3b. ' + taskSpinePointerLine('.ai-agent') + '\n4. Only when the task matches a domain, read the matching `.ai-agent/project-skills/<domain>/SKILL.md`.\n5. For non-trivial frontend work, then follow `.ai-agent/runtime/*` and `.ai-agent/pipelines/*`.\n6. Editor directories are pointers only. Do not copy, rewrite, or maintain project knowledge in `.cursor`.\n7. Do not eagerly read all project skills.\n8. `aafe` is runnable from this repo (`node_modules/.bin/aafe` when not on `PATH`). See the\n   "Commands you may run yourself" table in `.ai-agent/skill-index.md` and run them yourself\n   instead of asking the user to. Prefer `aafe knowledge search` over a blind grep when locating code.\n';
+  return '---\ndescription: AAFE Skill Index On-Demand Router\nalwaysApply: true\n---\n\n# AAFE Skill Index On-Demand Router\n\nFor every task in this repository:\n1. Read `.aafe/runtime/skill-index.md` first.\n2. Read `.aafe/runtime/project.md` only when repository context is needed.\n3. Read `.aafe/config.json` → `mode.workflow` (default `ask`). Load `.aafe/runtime/skills/workflow-mode.md` before the first interactive gate.\n3b. ' + taskSpinePointerLine('.aafe/runtime') + '\n4. Only when the task matches a domain, read the matching `.aafe/runtime/project-skills/<domain>/SKILL.md`.\n5. For non-trivial frontend work, then follow `.aafe/runtime/runtime/*` and `.aafe/runtime/pipelines/*`.\n6. Editor directories are pointers only. Do not copy, rewrite, or maintain project knowledge in `.cursor`.\n7. Do not eagerly read all project skills.\n8. `aafe` is runnable from this repo (`node_modules/.bin/aafe` when not on `PATH`). See the\n   "Commands you may run yourself" table in `.aafe/runtime/skill-index.md` and run them yourself\n   instead of asking the user to. Prefer `aafe knowledge search` over a blind grep when locating code.\n';
 }
 
 function editorSkillEntry(name) {
-  return '# AAFE Project Skill Entry ({name})\n\nThis file is a thin pointer generated by @aafe/agent-runtime.\n\nRead `.ai-agent/skill-index.md` first, then `.ai-agent/project.md` if present, and only then load the matching `.ai-agent/project-skills/<domain>/SKILL.md` on demand.\n\nDo not copy project knowledge into this editor directory. The single source of truth is `.ai-agent`.\n'.replace('{name}', name);
+  return '# AAFE Project Skill Entry ({name})\n\nThis file is a thin pointer generated by @aafe/agent-runtime.\n\nRead `.aafe/runtime/skill-index.md` first, then `.aafe/runtime/project.md` if present, and only then load the matching `.aafe/runtime/project-skills/<domain>/SKILL.md` on demand.\n\nDo not copy project knowledge into this editor directory. The single source of truth is `.aafe/runtime`.\n'.replace('{name}', name);
 }
 
 function nativeEditorSkill(name) {
@@ -2028,20 +2093,20 @@ function nativeEditorSkill(name) {
     '',
     `# AAFE Runtime (${name})`,
     '',
-    '1. Read `.ai-agent/skill-index.md` first and follow **Task Spine**.',
-    '2. Read `.ai-agent/project.md` when present.',
-    '3. Load only the matching `.ai-agent/project-skills/<domain>/SKILL.md`.',
-    `4. ${taskSpinePointerLine('.ai-agent')}`,
-    '5. For non-trivial work, follow `.ai-agent/runtime/engine.md`, `.ai-agent/runtime/router.yaml` and the selected pipeline.',
-    '6. Preserve successful decisions and reusable solutions in `.aafe-memory/`.',
+    '1. Read `.aafe/runtime/skill-index.md` first and follow **Task Spine**.',
+    '2. Read `.aafe/runtime/project.md` when present.',
+    '3. Load only the matching `.aafe/runtime/project-skills/<domain>/SKILL.md`.',
+    `4. ${taskSpinePointerLine('.aafe/runtime')}`,
+    '5. For non-trivial work, follow `.aafe/runtime/runtime/engine.md`, `.aafe/runtime/runtime/router.yaml` and the selected pipeline.',
+    '6. Preserve successful decisions and reusable solutions in `.aafe/memory/`.',
     '',
-    'The project `.ai-agent/` directory is the single source of truth; this file is only the editor discovery entry.',
+    'The project `.aafe/runtime/` directory is the single source of truth; this file is only the editor discovery entry.',
     ''
   ].join('\n');
 }
 
 function cursorRules() {
-  return '---\ndescription: AAFE Architecture Runtime\nalwaysApply: true\n---\n\n# AAFE Architecture Runtime\n\nFor every non-trivial frontend task after the Skill Router step:\n0. Read `.aafe.config.json` → `mode.workflow` (default `ask`) and follow `aafe-workflow-mode.mdc` / `workflow-mode.md` before the first interactive gate.\n0a. ' + taskSpinePointerLine('.ai-agent') + '\n0b. After concrete requirement is obtained (TAPD pull or user spec), follow `aafe-requirement-intake-analysis.mdc` / `requirement-intake-analysis.md`: TAPD pull + branch association; TAPD ID mismatch must continue branch switch/create unless user already confirmed current branch → if TAPD contains Figma, fetch structured design + screenshot via Figma MCP → clarify ambiguities → history search → code scope & root cause → sizing gate (direct fix vs Plan mode).\n1. Read `.ai-agent/runtime/engine.md`.\n2. Classify the task using `.ai-agent/runtime/router.yaml`.\n3. Follow the selected `.ai-agent/pipelines/*.yaml`.\n4. Enforce `.ai-agent/runtime/gates.yaml` before implementation.\n5. Read `.ai-agent/skills/project-architecture-locator.md` first when locating routes, components, modules or design docs.\n5b. For deep architecture/dataflow, use `.ai-agent/skills/architecture-on-demand.md` / `dataflow-on-demand.md` against the configured analyze output (default `.aafe/`, never the full tree).\n6. Load DDD and design-pattern packs only on explicit user request; otherwise skip their analysis and output.\n7. Report only applicable artifacts and verified findings.\n11. Before final response, follow `aafe-task-completion-impact.mdc` (Task Spine [3]): task assessment — only ask impact/self-test when code changed (skip docs/requirements-only); UI sub-asks only for code + UI impact; pre-generate `ui_test_paths`; TAPD + Figma tasks use local diff to generate impact units/test paths, then use Figma evidence to narrow impact and assertions.\n12. After self-test: follow `aafe-tapd-submit-backfill.mdc` + `repo-submit.md` (Task Spine [4]). TAPD backfill only when task has TAPD association and `tapd.enabled`; PR still uses repo-submit.\n13. File license: follow `aafe-new-file-license.mdc` — new files add header; edits use local `aafe license ensure <path>` (never AI-Read memory JSONL).\n';
+  return '---\ndescription: AAFE Architecture Runtime\nalwaysApply: true\n---\n\n# AAFE Architecture Runtime\n\nFor every non-trivial frontend task after the Skill Router step:\n0. Read `.aafe/config.json` → `mode.workflow` (default `ask`) and follow `aafe-workflow-mode.mdc` / `workflow-mode.md` before the first interactive gate.\n0a. ' + taskSpinePointerLine('.aafe/runtime') + '\n0b. After concrete requirement is obtained (TAPD pull or user spec), follow `aafe-requirement-intake-analysis.mdc` / `requirement-intake-analysis.md`: TAPD pull + branch association; TAPD ID mismatch must continue branch switch/create unless user already confirmed current branch → if TAPD contains Figma, fetch structured design + screenshot via Figma MCP → clarify ambiguities → history search → code scope & root cause → sizing gate (direct fix vs Plan mode).\n1. Read `.aafe/runtime/runtime/engine.md`.\n2. Classify the task using `.aafe/runtime/runtime/router.yaml`.\n3. Follow the selected `.aafe/runtime/pipelines/*.yaml`.\n4. Enforce `.aafe/runtime/runtime/gates.yaml` before implementation.\n5. Read `.aafe/runtime/skills/project-architecture-locator.md` first when locating routes, components, modules or design docs.\n5b. For deep architecture/dataflow, use `.aafe/runtime/skills/architecture-on-demand.md` / `dataflow-on-demand.md` against the configured analyze output (default `.aafe/`, never the full tree).\n6. Load DDD and design-pattern packs only on explicit user request; otherwise skip their analysis and output.\n7. Report only applicable artifacts and verified findings.\n11. Before final response, follow `aafe-task-completion-impact.mdc` (Task Spine [3]): task assessment — only ask impact/self-test when code changed (skip docs/requirements-only); UI sub-asks only for code + UI impact; pre-generate `ui_test_paths`; TAPD + Figma tasks use local diff to generate impact units/test paths, then use Figma evidence to narrow impact and assertions.\n12. After self-test: follow `aafe-tapd-submit-backfill.mdc` + `repo-submit.md` (Task Spine [4]). TAPD backfill only when task has TAPD association and `tapd.enabled`; PR still uses repo-submit.\n13. File license: follow `aafe-new-file-license.mdc` — new files add header; edits use local `aafe license ensure <path>` (never AI-Read memory JSONL).\n';
 }
 
 function cursorHooks() {
@@ -2100,13 +2165,13 @@ function cursorTaskCompletionHook() {
 }
 
 function cursorSessionStartHook() {
-  return `#!/usr/bin/env bash\nset -euo pipefail\n\ncat <<'JSON'\n{\n  "additional_context": "${taskSpineHookContext('.ai-agent')}"\n}\nJSON\nexit 0\n`;
+  return `#!/usr/bin/env bash\nset -euo pipefail\n\ncat <<'JSON'\n{\n  "additional_context": "${taskSpineHookContext('.aafe/runtime')}"\n}\nJSON\nexit 0\n`;
 }
 
 function claudeRules() {
-  return '# AAFE Architecture Runtime\n\n## Workflow mode\n\nRead `.aafe.config.json` → `mode.workflow` (default `ask`). `ask` keeps confirm-at-gate. `autonomous` lets the LLM decide Commit / PR / backfill / Plan / impact per `.ai-agent/skills/workflow-mode.md`. Hard Ask still stops for missing user-only facts.\n\n## Requirement intake (before analysis / code)\n\nAfter concrete requirement: close branch decision first; TAPD ID mismatch must switch/create branch unless user already confirmed current branch; then clarify → history search → scope & root cause → Plan gate if large (>5 fn/files or >300 new lines). See `.ai-agent/skills/requirement-intake-analysis.md`.\n\n## Task completion impact and test (conditional)\n\nTask assessment: only ask impact/self-test for code changes (skip docs/requirements-only). UI MCP asks only for code + UI impact. After self-test: TAPD backfill only if task has TAPD association.\n\n## TAPD submit backfill\n\nOnly with TAPD association + tapd.enabled: Commit → PR → comment-only backfill (ask or autonomous per workflow mode). No TAPD link in task → skip all TAPD asks. See `.ai-agent/skills/tapd-submit-backfill.md`.\n\n## Mandatory completion review\n\nAfter impact analysis is confirmed or autonomously started, report scope, tests, and unverified risks.\n\n## AAFE Skill Router\n\nFor every task, read `.ai-agent/skill-index.md` first, then `.ai-agent/project.md` if present, then only the matching `.ai-agent/project-skills/<domain>/SKILL.md` on demand. Do not copy project knowledge into editor directories and do not eagerly read all project skills.\n\n## Runtime Pipeline\n\nFor non-trivial frontend engineering tasks, load `.ai-agent/runtime/engine.md`, classify requests with `.ai-agent/runtime/router.yaml`, follow the matching pipeline, run DDD discovery for business-heavy features, run pattern interview for new features, select patterns per module for complex frontend work, enforce gates, and only implement after DDD, architecture and pattern gates pass.\n';
+  return '# AAFE Architecture Runtime\n\n## Workflow mode\n\nRead `.aafe/config.json` → `mode.workflow` (default `ask`). `ask` keeps confirm-at-gate. `autonomous` lets the LLM decide Commit / PR / backfill / Plan / impact per `.aafe/runtime/skills/workflow-mode.md`. Hard Ask still stops for missing user-only facts.\n\n## Requirement intake (before analysis / code)\n\nAfter concrete requirement: close branch decision first; TAPD ID mismatch must switch/create branch unless user already confirmed current branch; then clarify → history search → scope & root cause → Plan gate if large (>5 fn/files or >300 new lines). See `.aafe/runtime/skills/requirement-intake-analysis.md`.\n\n## Task completion impact and test (conditional)\n\nTask assessment: only ask impact/self-test for code changes (skip docs/requirements-only). UI MCP asks only for code + UI impact. After self-test: TAPD backfill only if task has TAPD association.\n\n## TAPD submit backfill\n\nOnly with TAPD association + tapd.enabled: Commit → PR → comment-only backfill (ask or autonomous per workflow mode). No TAPD link in task → skip all TAPD asks. See `.aafe/runtime/skills/tapd-submit-backfill.md`.\n\n## Mandatory completion review\n\nAfter impact analysis is confirmed or autonomously started, report scope, tests, and unverified risks.\n\n## AAFE Skill Router\n\nFor every task, read `.aafe/runtime/skill-index.md` first, then `.aafe/runtime/project.md` if present, then only the matching `.aafe/runtime/project-skills/<domain>/SKILL.md` on demand. Do not copy project knowledge into editor directories and do not eagerly read all project skills.\n\n## Runtime Pipeline\n\nFor non-trivial frontend engineering tasks, load `.aafe/runtime/runtime/engine.md`, classify requests with `.aafe/runtime/runtime/router.yaml`, follow the matching pipeline, run DDD discovery for business-heavy features, run pattern interview for new features, select patterns per module for complex frontend work, enforce gates, and only implement after DDD, architecture and pattern gates pass.\n';
 }
 
 function genericEditorRules(name) {
-  return '# AAFE Architecture Runtime for __NAME__\n\n## Workflow mode\n\nRead `.aafe.config.json` → `mode.workflow` (default `ask`). See `.ai-agent/skills/workflow-mode.md`.\n\n## Requirement intake\n\nBefore analysis/design/code: close branch decision first; TAPD ID mismatch must switch/create branch unless user already confirmed current branch; then clarify requirement → history → scope/root cause → Plan if large. See `.ai-agent/skills/requirement-intake-analysis.md`.\n\n## Task completion impact and test (conditional)\n\nOnly run impact/self-test for code changes. UI MCP only for code + UI impact. TAPD backfill only if task has TAPD association.\n\n## TAPD submit backfill\n\nTAPD association required for backfill. See `.ai-agent/skills/tapd-submit-backfill.md`.\n\n## AAFE Skill Router\n\nFor every task, read `.ai-agent/skill-index.md` first, then `.ai-agent/project.md` if present, then only the matching `.ai-agent/project-skills/<domain>/SKILL.md` on demand. Editor adapter files are pointers only; do not copy project knowledge into editor directories and do not eagerly read all project skills.\n\n## Runtime Pipeline\n\nUse `.ai-agent` as the project architecture runtime. For non-trivial frontend work, route requests through `runtime/router.yaml`, run DDD discovery for business-heavy features, run pattern interview for new features, select patterns per module for complex frontend work, execute pipeline steps, enforce gates, and run refactor critique before finalizing code.\n'.replace('__NAME__', name);
+  return '# AAFE Architecture Runtime for __NAME__\n\n## Workflow mode\n\nRead `.aafe/config.json` → `mode.workflow` (default `ask`). See `.aafe/runtime/skills/workflow-mode.md`.\n\n## Requirement intake\n\nBefore analysis/design/code: close branch decision first; TAPD ID mismatch must switch/create branch unless user already confirmed current branch; then clarify requirement → history → scope/root cause → Plan if large. See `.aafe/runtime/skills/requirement-intake-analysis.md`.\n\n## Task completion impact and test (conditional)\n\nOnly run impact/self-test for code changes. UI MCP only for code + UI impact. TAPD backfill only if task has TAPD association.\n\n## TAPD submit backfill\n\nTAPD association required for backfill. See `.aafe/runtime/skills/tapd-submit-backfill.md`.\n\n## AAFE Skill Router\n\nFor every task, read `.aafe/runtime/skill-index.md` first, then `.aafe/runtime/project.md` if present, then only the matching `.aafe/runtime/project-skills/<domain>/SKILL.md` on demand. Editor adapter files are pointers only; do not copy project knowledge into editor directories and do not eagerly read all project skills.\n\n## Runtime Pipeline\n\nUse `.aafe/runtime` as the project architecture runtime. For non-trivial frontend work, route requests through `runtime/router.yaml`, run DDD discovery for business-heavy features, run pattern interview for new features, select patterns per module for complex frontend work, execute pipeline steps, enforce gates, and run refactor critique before finalizing code.\n'.replace('__NAME__', name);
 }

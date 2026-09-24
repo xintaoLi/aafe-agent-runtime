@@ -10,8 +10,6 @@ wecom.local.json
 output/
 .session_tmps/
 # Generated runtime, analysis, knowledge views and local Memory are never committed.
-.aafe/
-.ai-agent/
-.docs/
-.aafe-memory/
 .thumbs/
+# AAFE: local AI Coding state; do not commit.
+.aafe/

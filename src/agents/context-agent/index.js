@@ -77,7 +77,7 @@ export class ContextAgent {
       project: {
         name: manifest?.project?.name ?? null,
         commit: manifest?.analysis?.commit ?? null,
-        knowledgeOutput: manifest?.output ?? '.aafe'
+        knowledgeOutput: manifest?.output ?? '.aafe/analyze'
       },
       architecture,
       // Edges lifted out of `architecture` so a consumer can read them without
@@ -139,7 +139,7 @@ export class ContextAgent {
       project: {
         name: manifest?.project?.name ?? null,
         commit: manifest?.analysis?.commit ?? null,
-        knowledgeOutput: manifest?.output ?? '.aafe'
+        knowledgeOutput: manifest?.output ?? '.aafe/analyze'
       },
       architecture: { modules: [], dependencies: [] },
       affectedFiles: (diagnosis.relatedFiles ?? []).map((file) => ({ path: file, why: 'appears in the failing stack' })),

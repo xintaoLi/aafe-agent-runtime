@@ -164,8 +164,8 @@ export class LlmClient {
 }
 
 /**
- * Build a client from the `.aafe.agents.json` planner.llm block or the legacy
- * `.aafe.config.json` analyze.llm block.
+ * Build a client from the `.aafe/agents.json` planner.llm block or the legacy
+ * `.aafe/config.json` analyze.llm block.
  */
 export function createLlmClient(settings = {}, deps = {}) {
   return new LlmClient(settings, deps);

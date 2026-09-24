@@ -64,9 +64,9 @@ Project: ${projectName}
 ## How to use (on-demand)
 
 1. Read this index to match the task to a module id.
-2. Load **only** \`.ai-agent/.docs/architecture/modules/<module-id>.md\` for hit modules.
+2. Load **only** \`.aafe/docs/architecture/modules/<module-id>.md\` for hit modules.
 3. Do **not** read every module file in one pass.
-4. For data flow, use \`.ai-agent/skills/dataflow-on-demand.md\`.
+4. For data flow, use \`.aafe/runtime/skills/dataflow-on-demand.md\`.
 
 ## Entry & Build
 
@@ -113,6 +113,6 @@ ${mod.components.length ? mod.components.map((name) => `- ${name}`).join('\n') :
 
 - Read this file only when the task matches this module.
 - Prefer listed key files before broad search.
-- Pair with \`.ai-agent/.docs/dataflow/modules/${mod.id}.md\` when tracing state/API flow.
+- Pair with \`.aafe/docs/dataflow/modules/${mod.id}.md\` when tracing state/API flow.
 `;
 }

@@ -12,13 +12,14 @@ import { resolveTaskReadinessRoot } from '../src/agent-platform/tasks/TaskManage
 const root = await mkdtemp(path.join(os.tmpdir(), 'aafe-bridge-'));
 const projectDir = path.join(root, 'bklog-web');
 await mkdir(projectDir);
-await writeFile(path.join(root, '.aafe.config.json'), JSON.stringify({
+await mkdir(path.join(root, '.aafe'), { recursive: true });
+await writeFile(path.join(root, '.aafe/config.json'), JSON.stringify({
   agent: { provider: 'cursor', model: 'composer-2.5', repository: null },
   bridge: {
     port: 4317, provider: 'codex', providers: ['codex', 'cursor'], token: 'local-test-token',
     allowedOrigins: ['https://console.example'], projects: [{ id: 'bklog-web', name: 'BKLog Web', cwd: projectDir,
       provider: 'cursor', providers: ['cursor'], baseBranch: 'master',
-      sharedPaths: [{ path: '.docs/architecture-chema', shadow: ['tests'] }, '.ai-agent'] }]
+      sharedPaths: [{ path: '.aafe/docs/architecture-chema', shadow: ['tests'] }, '.aafe/runtime'] }]
   }
 }), 'utf8');
 const loaded = await loadBridgeConfig(root);
@@ -29,8 +30,8 @@ assert.equal(loaded.token, 'local-test-token');
 assert.equal(loaded.projects[0].cwd, projectDir);
 assert.deepEqual(loaded.projects[0].providers, ['cursor']);
 assert.deepEqual(loaded.projects[0].sharedPaths, [
-  { path: '.docs/architecture-chema', shadow: ['tests'] },
-  { path: '.ai-agent', shadow: [] }
+  { path: '.aafe/docs/architecture-chema', shadow: ['tests'] },
+  { path: '.aafe/runtime', shadow: [] }
 ]);
 assert.equal(loaded.validateProjectRuntime, false,
   'Bridge must not inherit AAFE Runtime project-readiness checks');

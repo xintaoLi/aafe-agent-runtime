@@ -68,7 +68,7 @@ export class CodeIntelligenceAgent {
     }
 
     const started = Date.now();
-    const projectConfig = await readJson(path.join(root, '.aafe.config.json')) ?? {};
+    const projectConfig = await readJson(path.join(root, '.aafe/config.json')) ?? {};
     const packageInfo = await readJson(path.join(root, 'package.json')) ?? {};
     const config = resolveAnalyzeConfig(root, projectConfig, { quiet: true });
 
@@ -154,7 +154,7 @@ async function summarizeFromKnowledge(knowledge, staleness) {
     routes: (index?.entrypoints ?? []).length,
     features: index?.stats?.features ?? 0,
     risks: architecture?.risks ?? [],
-    output: manifest?.output ?? '.aafe',
+    output: manifest?.output ?? '.aafe/analyze',
     commit: manifest?.analysis?.commit ?? null
   };
 }

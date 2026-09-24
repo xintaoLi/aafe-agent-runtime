@@ -5,12 +5,12 @@ import { defaultGates, defaultPipelines, defaultRouter, defaultSkills } from './
 import { discoverProjectContext } from '../../project/projectContext.js';
 
 export async function loadRuntimeConfig(root, options = {}) {
-  const runtimeDir = options.runtimeDir ?? path.join(root, '.ai-agent');
+  const runtimeDir = options.runtimeDir ?? path.join(root, '.aafe/runtime');
   const [router, gates, pipelines, projectConfig] = await Promise.all([
     loadRouter(path.join(runtimeDir, 'runtime/router.yaml')),
     loadGates(path.join(runtimeDir, 'runtime/gates.yaml')),
     loadPipelines(path.join(runtimeDir, 'pipelines')),
-    loadProjectConfig(path.join(root, '.aafe.config.json'))
+    loadProjectConfig(path.join(root, '.aafe/config.json'))
   ]);
 
   return {
@@ -34,7 +34,7 @@ export async function createRuntimeFromProject(root, options = {}) {
     projectContext,
     skills: { ...defaultSkills, ...(options.skills ?? {}) },
     hooks: options.hooks,
-    memory: options.memory === false ? false : (options.memory ?? { config: await loadProjectConfig(path.join(root, '.aafe.config.json')) }),
+    memory: options.memory === false ? false : (options.memory ?? { config: await loadProjectConfig(path.join(root, '.aafe/config.json')) }),
     maxReruns: options.maxReruns ?? config.maxReruns
   });
 }

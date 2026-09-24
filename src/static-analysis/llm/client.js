@@ -50,7 +50,7 @@ export async function analyzeModuleWithLlm(_moduleFacts, options = {}) {
   };
 }
 
-export function llmPromptPaths(docsOut = '.ai-agent/.docs') {
+export function llmPromptPaths(docsOut = '.aafe/docs') {
   return {
     readme: `${docsOut}/llm/README.md`,
     analyzeModule: `${docsOut}/llm/prompts/analyze-module.md`
