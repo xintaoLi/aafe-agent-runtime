@@ -19,6 +19,7 @@
  */
 
 import { CodexTaskRuntime } from './CodexTaskRuntime.js';
+import { CursorCliBridgeRuntime, usesCursorCliBridge } from './CursorCliBridgeRuntime.js';
 import { CursorTaskRuntime } from './CursorTaskRuntime.js';
 
 export const TASK_RUNTIME_PROVIDERS = Object.freeze(['cursor', 'codex']);
@@ -29,10 +30,55 @@ export function normalizeTaskRuntimeProvider(value, fallback = 'cursor') {
 }
 
 /**
- * Durable task execution backend: Cursor SDK or local Codex CLI.
+ * Local Cursor uses the CLI session. Cloud Cursor stays on the API SDK.
+ * The choice is per run, because one provider can serve both workspaces.
+ */
+export class CursorRuntime {
+  static kind = 'cursor';
+
+  constructor(options = {}) {
+    this.sdk = new CursorTaskRuntime(options);
+    this.cli = new CursorCliBridgeRuntime(options);
+  }
+
+  get kind() {
+    return 'cursor';
+  }
+
+  run(task, prompt, options = {}) {
+    return this.#select(task, options).run(task, prompt, options);
+  }
+
+  continue(task, prompt, options = {}) {
+    return this.run(task, prompt, options);
+  }
+
+  recover(task, options = {}) {
+    return this.#select(task, options).recover(task, options);
+  }
+
+  cancel(task, options = {}) {
+    return this.#select(task, options).cancel(task, options);
+  }
+
+  async close(taskId) {
+    await Promise.all([this.sdk.close(taskId), this.cli.close(taskId)]);
+  }
+
+  async closeAll() {
+    await Promise.all([this.sdk.closeAll(), this.cli.closeAll()]);
+  }
+
+  #select(task, options) {
+    return usesCursorCliBridge(task, options) ? this.cli : this.sdk;
+  }
+}
+
+/**
+ * Durable task execution backend: local Cursor CLI, Cursor cloud SDK, or Codex CLI.
  */
 export function createTaskRuntime(provider, options = {}) {
   const kind = normalizeTaskRuntimeProvider(provider);
   if (kind === 'codex') return new CodexTaskRuntime(options);
-  return new CursorTaskRuntime(options);
+  return new CursorRuntime(options);
 }

@@ -21,6 +21,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { resolveAgentModeConfig, defaultApiKeyEnvForProvider, normalizeAgentProvider } from '../../../src/cli/agentMode.js';
+import { normalizeCursorTransport } from '../../../src/agent-platform/runtime/CursorCliBridgeRuntime.js';
 import { resolveWeComLogConfig, normalizeLogValue } from './logger.js';
 import { DEFAULT_TASK_MODEL, mergeModelRules, validateModelRules } from './models.js';
 import { parseWorkspaces } from './workspace.js';
@@ -53,6 +54,10 @@ export async function loadWeComBotConfig({
   const cursorKeyEnv = firstNonEmpty(cursorRaw.apiKeyEnv,
     agent.provider === 'cursor' ? agent.apiKeyEnv : null) ?? 'CURSOR_API_KEY';
   const cursor = {
+    transport: normalizeCursorTransport(firstNonEmpty(env.AAFE_WECOM_CURSOR_TRANSPORT, cursorRaw.transport)),
+    executable: firstNonEmpty(env.AAFE_WECOM_CURSOR_EXECUTABLE, cursorRaw.executable) ?? 'agent',
+    sandbox: firstNonEmpty(env.AAFE_WECOM_CURSOR_SANDBOX, cursorRaw.sandbox),
+    timeoutMs: Number(cursorRaw.timeoutMs) > 0 ? Number(cursorRaw.timeoutMs) : 30 * 60_000,
     apiKeyEnv: cursorKeyEnv,
     apiKey: firstNonEmpty(env[cursorKeyEnv], env.CURSOR_API_KEY, cursorRaw.apiKey,
       agent.provider === 'cursor' ? agent.apiKey : null, local.apiKey),
@@ -104,7 +109,9 @@ export async function loadWeComBotConfig({
     codex,
     cursor,
     workflow: {
-      routing: local.workflow?.routing === 'legacy' ? 'legacy' : provider === 'codex' ? 'agent' : 'legacy',
+      routing: local.workflow?.routing === 'legacy' ? 'legacy'
+        : local.workflow?.routing === 'agent' || provider === 'codex' || cursor.transport !== 'sdk'
+          ? 'agent' : 'legacy',
       mode: firstNonEmpty(env.AAFE_WECOM_WORKFLOW_MODE, local.workflow?.mode) ?? 'auto',
       intentConfidence: Number.isFinite(local.workflow?.intentConfidence)
         && local.workflow.intentConfidence >= 0.5 && local.workflow.intentConfidence <= 1
@@ -346,6 +353,14 @@ export function createTaskManagerOptions(config, extra = {}) {
         : extra.apiKey ?? (config.cursor ? config.cursor.apiKey : config.apiKey ?? agent.apiKey),
       apiKeyEnv: (extra.provider ?? agent.provider) === 'codex' ? null : config.cursor?.apiKeyEnv ?? agent.apiKeyEnv,
       provider: extra.provider ?? agent.provider ?? 'cursor',
+      cursor: {
+        transport: config.cursor?.transport ?? 'cli',
+        executable: config.cursor?.executable ?? 'agent',
+        sandbox: config.cursor?.sandbox ?? null,
+        timeoutMs: config.cursor?.timeoutMs ?? 30 * 60_000,
+        model: config.cursor?.model ?? null,
+        apiKey: config.cursor?.apiKey ?? null
+      },
       model: (extra.provider ?? agent.provider) === 'codex' ? config.codex?.model ?? null
         : extra.model ?? (config.cursor ? config.cursor.model : agent.model),
       repository,

@@ -66,6 +66,8 @@
     "timeoutMs": 25000
   },
   "cursor": {
+    "transport": "cli",
+    "executable": "agent",
     "apiKey": "crsr_your-cursor-api-key",
     "model": "grok-4.6",
     "models": {

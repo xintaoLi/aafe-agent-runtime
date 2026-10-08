@@ -279,7 +279,7 @@ await assert.rejects(
   /wecom-bot-credentials-missing/
 );
 const tmp = await mkdtemp(path.join(os.tmpdir(), 'aafe-wecom-'));
-await writeFile(path.join(tmp, '.aafe/config.json'), JSON.stringify({
+await writeFile(path.join(tmp, '.aafe.config.json'), JSON.stringify({
   agent: { repository: 'owner/repo', model: 'composer-2.5', manager: { output: '.aafe' } }
 }), 'utf8');
 const config = await loadWeComBotConfig({
@@ -425,7 +425,9 @@ assert.equal(launchdEnv.SHELL, '/bin/zsh');
 assert.equal(launchdEnv.PATH.split(path.delimiter).includes('/Users/example/.nvm/versions/node/v24.21.0/bin'), true);
 assert.equal(launchdEnv.PATH.split(path.delimiter).includes('/opt/homebrew/bin'), true);
 assert.equal(launchdEnv.PATH.split(path.delimiter).includes('/usr/bin'), true);
-assert.deepEqual(fromDotEnv.workflow, { mode: 'auto', routing: 'legacy', intentConfidence: 0.7 });
+assert.deepEqual(fromDotEnv.workflow, { mode: 'auto', routing: 'agent', intentConfidence: 0.7 });
+assert.equal(fromDotEnv.cursor.transport, 'cli');
+assert.equal(fromDotEnv.cursor.executable, 'agent');
 assert.equal(createTaskManagerOptions(fromDotEnv).runtimeOptions.workflowOverride, 'auto');
 
 const manager = createFakeManager();
@@ -3738,7 +3740,7 @@ assert.equal(
 );
 
 const projectTapdOff = await mkdtemp(path.join(os.tmpdir(), 'aafe-wecom-tapd-'));
-await writeFile(path.join(projectTapdOff, '.aafe/config.json'), JSON.stringify({
+await writeFile(path.join(projectTapdOff, '.aafe.config.json'), JSON.stringify({
   tapd: { enabled: false, pr_field: 'custom_field_pr' },
   agent: { repository: 'owner/repo' }
 }), 'utf8');

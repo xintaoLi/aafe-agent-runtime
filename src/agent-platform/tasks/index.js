@@ -18,7 +18,7 @@
  * IN THE SOFTWARE.
  */
 
-export { TaskManager, buildTaskPrompt, compactTaskContext } from './TaskManager.js';
+export { TaskManager, buildTaskPrompt, compactTaskContext, composeExecutionPrompt } from './TaskManager.js';
 export {
   buildRepoAuthPromptSection,
   resolveWorkspaceRepoAuth,

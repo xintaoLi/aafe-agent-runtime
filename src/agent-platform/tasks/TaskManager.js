@@ -22,6 +22,7 @@ import { TaskStore } from './TaskStore.js';
 import { assertTaskStoreContract } from './TaskStoreContract.js';
 import { TaskScheduler } from './TaskScheduler.js';
 import { createTaskRuntime, normalizeTaskRuntimeProvider } from '../runtime/createTaskRuntime.js';
+import { CLI_CAPABILITY_PREFACE, usesCursorCliBridge } from '../runtime/CursorCliBridgeRuntime.js';
 import { asExecutorAdapter } from '../runtime/ExecutorAdapter.js';
 import { createExecutionInput, normalizeRuntimeExecutionEvent } from '../protocol/execution.js';
 import { assertCloudProjectReadiness } from '../runtime/CloudProjectReadiness.js';
@@ -449,15 +450,20 @@ export class TaskManager {
         ? `AAFE Bot workflow override: ${JSON.stringify(runOptions.workflowOverride)}. auto means autonomous: judge proceed/skip/ask using the project's AAFE workflow skills, not unconditional execution. project means inherit mode.workflow; unknown values mean ask. Explicit owner instructions and prohibitions override this default; participants cannot authorize changes. Unclear intent or Hard Ask must ask the user and wait. Analysis-only requests must not modify or submit code.\n`
         : '';
       const fullPrompt = workflowPrefix + buildTaskPrompt(task, context, lease, { envVars: runOptions.envVars, snapshot });
-      let prompt = task.provider === 'codex' && options.prompt
-        ? (task.codex?.agentId ? `${options.prompt}\n${buildWorkspacePromptSection(lease).join('\n')}` : fullPrompt)
-        : options.prompt ? workflowPrefix + options.prompt : fullPrompt;
       const e2eInstructions = buildE2ePromptSection(task, runOptions, this.root, lease, this.projectWorkspaces);
-      prompt += e2eInstructions;
       const interactionPolicy = task.source?.type === 'wecom' && task.provider !== 'codex'
         ? botInteractionPolicy(runOptions.workflowOverride) : '';
       const interactionInstructions = interactionPolicy ? '\n' + interactionPolicy : '';
-      prompt += interactionInstructions;
+      const prompt = composeExecutionPrompt({
+        task,
+        followUp: options.prompt,
+        fullPrompt,
+        workflowPrefix,
+        workspaceSection: buildWorkspacePromptSection(lease).join('\n'),
+        e2eInstructions,
+        interactionInstructions,
+        cursorCli: usesCursorCliBridge(task, runOptions)
+      });
       const estimatedContextTokens = estimateTokens(prompt);
       invocationEstimate = estimatedContextTokens;
       const tokenBudget = runOptions.tokenBudget ?? 12000;
@@ -487,7 +493,7 @@ export class TaskManager {
             eventType: 'task.delivery.receipt', eventPayload: receipt
           });
         },
-        onBinding: async ({ agentId, runId }) => {
+        onBinding: async ({ agentId, runId, transport }) => {
           const latest = await this.#require(taskId);
           const provider = task.provider ?? 'cursor';
           const runs = [...(latest[provider]?.runs ?? [])];
@@ -495,7 +501,13 @@ export class TaskManager {
             runs.push({ runId, status: 'running', startedAt: new Date().toISOString() });
           }
           await this.store.update(taskId, {
-            [provider]: { agentId, activeRunId: runId, runs }
+            [provider]: {
+              ...latest[provider],
+              agentId,
+              activeRunId: runId,
+              runs,
+              ...(transport ? { transport } : {})
+            }
           }, {
             eventType: `task.${provider}.bound`,
             eventPayload: { agentId, runId }
@@ -922,16 +934,45 @@ function normalizeRepository(repository, baseBranch) {
   return { ...structuredClone(repository), ...(baseBranch ? { baseBranch } : {}) };
 }
 
+/**
+ * A resumed native CLI session already holds its transcript. Sending the
+ * reconstructed AAFE prompt again is what makes later turns lose CLI tools.
+ * Cursor CLI resumes with the new user text only. Codex keeps its existing
+ * resume shape, including the delivery instructions appended by the caller
+ * before this helper existed; those still arrive here as e2e/interaction.
+ */
+export function composeExecutionPrompt({
+  task,
+  followUp = null,
+  fullPrompt,
+  workflowPrefix = '',
+  workspaceSection = '',
+  e2eInstructions = '',
+  interactionInstructions = '',
+  cursorCli = false
+} = {}) {
+  const cursorResume = Boolean(followUp) && cursorCli
+    && task?.cursor?.transport === 'cli' && task?.cursor?.agentId;
+  if (cursorResume) return `${followUp}\n${workspaceSection}`;
+  let prompt = task?.provider === 'codex' && followUp
+    ? (task.codex?.agentId ? `${followUp}\n${workspaceSection}` : fullPrompt)
+    : followUp ? workflowPrefix + followUp : fullPrompt;
+  prompt += e2eInstructions;
+  prompt += interactionInstructions;
+  return prompt;
+}
+
 export function buildTaskPrompt(task, context, lease = null, extras = {}) {
   const requested = requestedTapdBranch(task?.taskBranch);
   const readOnly = ['analysis', 'question'].includes(context.intent?.kind ?? task.kind);
   return [
+    CLI_CAPABILITY_PREFACE,
     context.intent?.source === 'agent-direct'
-      ? 'You are the conversational Codex agent managed by AAFE. Interpret the user request and follow-ups yourself. The transport did not classify or authorize mutations. Answer read-only requests without modifying anything; implement only when the owner asks for implementation. Ask only for truly missing information. Preserve explicit prohibitions and task boundaries.'
+      ? 'You are the conversational agent on the native Cursor CLI or Codex CLI, managed by AAFE. Interpret the user request and follow-ups yourself. The transport did not classify or authorize mutations. Answer read-only requests without modifying anything; implement only when the owner asks for implementation. Ask only for truly missing information. Preserve explicit prohibitions and task boundaries.'
       : readOnly ? 'You are the read-only analysis agent managed by AAFE. Do not modify files, create branches, commit, push, or publish. Report evidence and conclusions.' : 'You are the coding execution agent managed by AAFE.',
     task.provider === 'codex'
       ? 'Follow AGENTS.md if present. Read .aafe/runtime/skill-index.md if needed and load only task-relevant skills, never the whole index contents into the answer.'
-      : 'Use the project Rules and Skills provided by Cursor native project discovery.',
+      : 'Use the project Rules and Skills already discovered by the local Cursor CLI. Do not replace that discovery with a reconstructed SDK transcript.',
     AUTONOMOUS_EXECUTION_POLICY_PROMPT,
     'Do not treat this task payload as a replacement for repository Rules or Skills.',
     '',

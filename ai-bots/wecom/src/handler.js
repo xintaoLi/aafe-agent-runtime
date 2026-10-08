@@ -40,6 +40,7 @@ import { pickSmalltalkReply } from './smalltalk.js';
 import { fastIntent } from './understand.js';
 import { extractWorkspaceTargets, formatWorkspaceList } from './workspace.js';
 import { createCodexTaskRouter } from './codexRouter.js';
+import { createCursorCliTaskRouter } from './cursorCliRouter.js';
 import { stripMentions } from './commands.js';
 
 export const UNDERSTANDING_TEXT = '正在理解分析中…';
@@ -146,7 +147,7 @@ export async function handleWeComMessage(frame, {
       return { skipped: false, reason: 'quoted-media-download-failed', reply, error };
     }
   }
-  const agentDirect = config?.agent?.provider === 'codex' && config?.workflow?.routing !== 'legacy';
+  const agentDirect = config?.workflow?.routing === 'agent';
   // Open the WeCom stream before workspace refresh, onboarding checks or any
   // model/Agent routing. This is the transport ACK users are waiting for; the
   // same message is updated in place once a meaningful stage is available.
@@ -187,7 +188,7 @@ export async function handleWeComMessage(frame, {
     ? { ...parsed, type: 'implicit-route', prefer: 'follow' } : parsed, waiting);
   if (agentDirect && ['implicit-route', 'create', 'continue', 'workspace-choice'].includes(command.type)) {
     command.intent = { kind: 'agent', needsCode: true, source: 'agent-direct' };
-    logger.event?.('intent.delegated', { conversationId: source.conversationId, provider: 'codex', routing: 'agent' });
+    logger.event?.('intent.delegated', { conversationId: source.conversationId, provider: config?.agent?.provider ?? 'cursor', routing: 'agent' });
   }
   if (command.clarification) {
     if (!quote.present && waiting?.quote?.present) quote = waiting.quote;
@@ -293,9 +294,13 @@ export async function handleWeComMessage(frame, {
   if (!agentDirect && !understanding && !config?.workflow && command.type === 'implicit-route') delete command.intent;
   const action = await resolveWeComAction(command, buildActionContext({
     agentRouter: agentDirect ? async (input) => {
-      await stream.push('Codex 正在结合现有任务处理这条消息…');
+      const provider = config?.agent?.provider ?? 'cursor';
+      await stream.push('正在结合现有任务处理这条消息…');
       logger.event?.('task.route.delegated', { conversationId: source.conversationId, candidateCount: input.tasks.length });
-      const decision = await (agentRouter ?? createCodexTaskRouter(config.codex, { metricStore }))(input);
+      const fallbackRouter = provider === 'codex'
+        ? createCodexTaskRouter(config.codex, { metricStore })
+        : createCursorCliTaskRouter(config.cursor, { metricStore });
+      const decision = await (agentRouter ?? fallbackRouter)(input);
       logger.event?.('task.route.decided', { conversationId: source.conversationId, action: decision.action, taskId: decision.taskId ?? null });
       return decision;
     } : null,
@@ -371,7 +376,7 @@ export async function handleWeComMessage(frame, {
     // Who said it travels with the text: the agent has to know whether this is
     // the task owner changing the requirement or a bystander adding detail.
     const author = { userId: source.userId ?? null, role: action.actorRole ?? 'owner' };
-    const nextIntent = agentDirect && action.task.provider === 'codex'
+    const nextIntent = agentDirect
       ? { kind: 'agent', needsCode: true, source: 'agent-direct' }
       : fastIntent(action.message, { hasActiveTask: true });
     const executionIntent = nextIntent?.kind === 'code' || ['apply', 'ship'].includes(nextIntent?.action)

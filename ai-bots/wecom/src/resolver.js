@@ -394,7 +394,7 @@ async function routeFreeform(command, anchor, tasks = [], source = {}, context =
       return { type: 'continue', taskId: selected.id, message: text,
         actorRole: 'owner', anchor: 'agent', via: 'codex-coordinator' };
     } catch {
-      return { type: 'error', message: 'Codex 暂时未能完成会话处理，本次未执行任何任务。请稍后重试。' };
+      return { type: 'error', message: '会话协调暂时未能完成，本次未执行任何任务。请稍后重试。' };
     }
   }
   if (anchor.kind === 'missing') {

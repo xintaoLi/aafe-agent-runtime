@@ -144,7 +144,11 @@ Cursor 通过项目依赖中的 `@cursor/sdk` 执行，Bot 使用 Cursor API Key
 }
 ```
 
-在本目录启动（先由密钥管理器或服务环境提供企微凭证和 `CURSOR_API_KEY`）：
+本地工作区默认走 **Cursor CLI Bridge**（`agent -p --output-format stream-json`），由 CLI 自己保存会话。续跑只发送新的用户消息，不再用 API SDK 重放上下文。TAPD 与 GitHub 技能仍然可用，但不是唯一能力：主机、仓库、文件和普通问题由 CLI 直接处理。
+
+先在运行 Bot 的同一系统用户下安装 Cursor CLI，并执行 `agent login`（或提供 `CURSOR_API_KEY`）。可执行文件默认是 `agent`，也可用 `cursor.executable` / `AAFE_WECOM_CURSOR_EXECUTABLE` 指定。远程 `repository` 工作区仍使用 Cursor Cloud SDK。若必须退回本地 API SDK，设置 `"cursor": { "transport": "sdk" }`；未另外指定 `workflow.routing` 时，SDK 继续走旧的意图分类。
+
+在本目录启动（先由密钥管理器或服务环境提供企微凭证；CLI 登录态和 `CURSOR_API_KEY` 二选一即可）：
 
 ```sh
 AAFE_WECOM_PROVIDER=cursor npm start

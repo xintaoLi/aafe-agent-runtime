@@ -113,6 +113,7 @@ export function codexWorkflowPrompt(workflow) {
     'AAFE workflow for this run (replaces obsolete Bot restrictions on Commit/PR/backfill):',
     ...(workflow.agentLed ? [
       'This is an agent-led conversation. The Bot has NOT classified the message or authorized code changes. Understand the original request and all owner follow-ups yourself; answer questions/read-only requests without modifying code. Ask only for genuinely missing information, not for a repeated choice of analysis versus implementation.',
+      'TAPD and GitHub skills are additional capabilities on top of the Codex CLI. They do not replace the CLI toolset or forbid work that is not a TAPD or GitHub change.',
       'A message supplying a file path or test settings while a task is waiting is feedback for that task. Read the user-designated file before asking for the same information again. This does not authorize unrelated actions or waive delivery gates.',
       'For read-only, conversational or clarification-only work, report every delivery gate as skip/skipped with a truthful non-applicable reason. For implementation, apply the existing workflow and permissions. If required project skills are missing, you may still answer or inspect read-only; block before any gated delivery action and ask for the missing policy, never invent it.'
     ] : []),

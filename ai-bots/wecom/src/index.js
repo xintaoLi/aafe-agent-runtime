@@ -335,8 +335,8 @@ export async function startWeComBot(options = {}) {
   }
   logger.event?.('bot.start', {
     provider: config.agent?.provider ?? 'cursor',
-    intentBackend: config.agent?.provider === 'codex' && config.workflow?.routing !== 'legacy'
-      ? 'codex-agent' : understanding.backend ?? 'custom',
+    intentBackend: config.workflow?.routing === 'agent'
+      ? `${config.agent?.provider ?? 'cursor'}-cli` : understanding.backend ?? 'custom',
     wsUrl: config.wsUrl,
     workspace: config.currentWorkspace ?? null,
     logEnabled: Boolean(logger.enabled),

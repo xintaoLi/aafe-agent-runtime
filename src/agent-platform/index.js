@@ -60,7 +60,14 @@ export * from './tasks/index.js';
 export * from './sdd/index.js';
 export { CursorTaskRuntime } from './runtime/CursorTaskRuntime.js';
 export { CodexTaskRuntime } from './runtime/CodexTaskRuntime.js';
-export { createTaskRuntime, normalizeTaskRuntimeProvider, TASK_RUNTIME_PROVIDERS } from './runtime/createTaskRuntime.js';
+export {
+  CursorCliBridgeRuntime,
+  CLI_CAPABILITY_PREFACE,
+  usesCursorCliBridge,
+  resolveCursorTransport,
+  cursorCliArgs
+} from './runtime/CursorCliBridgeRuntime.js';
+export { createTaskRuntime, CursorRuntime, normalizeTaskRuntimeProvider, TASK_RUNTIME_PROVIDERS } from './runtime/createTaskRuntime.js';
 export {
   inspectCloudProjectReadiness,
   assertCloudProjectReadiness
