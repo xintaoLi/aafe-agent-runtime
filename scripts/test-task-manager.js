@@ -20,7 +20,7 @@
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -684,6 +684,37 @@ try {
   assert.equal((await workspaces.acquire(inRepo('task-wt-a'))).cwd, leaseA.cwd);
   const { stdout: worktreeList } = await execFileAsync('git', ['worktree', 'list'], { cwd: repo });
   assert.ok(worktreeList.includes('task-wt-a') && worktreeList.includes('task-wt-b'));
+  await execFileAsync('git', ['branch', 'dev/target'], { cwd: repo });
+  const onTarget = await workspaces.acquire({
+    id: 'task-wt-target', baseBranch: 'main', taskBranch: 'dev/target',
+    workspace: { cwd: repo, mode: 'local', targetBranch: 'dev/target' }
+  });
+  assert.equal(onTarget.mode, 'worktree');
+  assert.equal(onTarget.branch, 'dev/target');
+  assert.equal((await execFileAsync('git', ['branch', '--show-current'], { cwd: onTarget.cwd })).stdout.trim(), 'dev/target');
+  workspaces.release('task-wt-target');
+  const createdBranch = await workspaces.acquire({
+    id: 'task-wt-new', baseBranch: 'main', taskBranch: 'dev/new',
+    workspace: { cwd: repo, mode: 'local', targetBranch: 'dev/new' }
+  });
+  assert.equal(createdBranch.branch, 'dev/new');
+  assert.equal((await execFileAsync('git', ['branch', '--show-current'], { cwd: createdBranch.cwd })).stdout.trim(), 'dev/new');
+  workspaces.release('task-wt-new');
+  const busyRepo = path.join(fixture, 'busy-target');
+  await mkdir(busyRepo, { recursive: true });
+  await execFileAsync('git', ['init', '-q', '-b', 'main', '.'], { cwd: busyRepo });
+  await writeFile(path.join(busyRepo, 'b.txt'), 'b\n', 'utf8');
+  await execFileAsync('git', ['add', '-A'], { cwd: busyRepo });
+  await execFileAsync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-qm', 'init'], { cwd: busyRepo });
+  await execFileAsync('git', ['checkout', '-b', 'dev/held'], { cwd: busyRepo });
+  const busy = await workspaces.acquire({
+    id: 'task-busy', baseBranch: 'main', taskBranch: 'dev/held',
+    workspace: { cwd: busyRepo, mode: 'local', targetBranch: 'dev/held' }
+  });
+  assert.equal(busy.mode, 'shared');
+  assert.equal(busy.branch, 'dev/held');
+  assert.equal(await realpath(busy.cwd), await realpath(busyRepo));
+  workspaces.release('task-busy');
   // The checkouts must not surface as untracked files in the main tree.
   const { stdout: repoStatus } = await execFileAsync('git', ['status', '--porcelain'], { cwd: repo });
   assert.equal(repoStatus.trim(), '');

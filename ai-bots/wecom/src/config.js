@@ -95,10 +95,12 @@ export async function loadWeComBotConfig({
   const model = provider === 'codex' ? codex.model : cursor.model;
   const repository = firstNonEmpty(env.AAFE_WECOM_REPOSITORY, local.repository) ?? agent.repository ?? null;
   const baseBranch = firstNonEmpty(env.AAFE_WECOM_BASE_BRANCH, local.baseBranch) ?? 'main';
+  const targetBranch = firstNonEmpty(local.targetBranch, env.AAFE_WECOM_TARGET_BRANCH);
   const workspaces = parseWorkspaces(local.workspaces ?? agent.workspaces, {
     root: projectRoot,
     repository,
-    baseBranch
+    baseBranch,
+    targetBranch
   });
   const llm = resolveWeComLlmConfig({ env, local });
   return {
@@ -135,6 +137,7 @@ export async function loadWeComBotConfig({
     wsUrl: firstNonEmpty(env.WECOM_WS_URL, local.wsUrl) ?? DEFAULT_WS_URL,
     repository,
     baseBranch,
+    targetBranch,
     workspaces,
     currentWorkspace: firstNonEmpty(local.currentWorkspace, env.AAFE_WECOM_WORKSPACE) ?? workspaces[0]?.id ?? null,
     // WeCom already only pushes group messages that mention the bot, so the
@@ -446,6 +449,7 @@ export function normalizeLocalWeComValues(raw = {}) {
     wsUrl: raw.wsUrl ?? raw.WECOM_WS_URL,
     repository: raw.repository ?? raw.AAFE_WECOM_REPOSITORY,
     baseBranch: raw.baseBranch ?? raw.AAFE_WECOM_BASE_BRANCH,
+    targetBranch: raw.targetBranch ?? raw.AAFE_WECOM_TARGET_BRANCH,
     currentWorkspace: raw.currentWorkspace ?? raw.AAFE_WECOM_WORKSPACE,
     requireGroupMention: raw.requireGroupMention ?? raw.AAFE_WECOM_REQUIRE_GROUP_MENTION,
     model: raw.model ?? raw.AAFE_WECOM_MODEL ?? raw.WECOM_MODEL,

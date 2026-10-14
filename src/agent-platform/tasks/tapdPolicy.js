@@ -91,11 +91,32 @@ export function buildTapdPromptSection(task, context = {}) {
     'A platform task id is never "user confirmed current branch".'
   ];
 
-  if (task?.taskBranch && isTapdAssociatedBranch(task.taskBranch)) {
+  const configuredBranch = task?.workspace?.branchSelection === 'configured' && task?.taskBranch
+    ? task.taskBranch : null;
+  const explicitBranch = task?.workspace?.branchSelection === 'explicit' && task?.taskBranch
+    ? task.taskBranch : null;
+  if (configuredBranch || explicitBranch) {
+    const branch = configuredBranch || explicitBranch;
+    lines.push(
+      configuredBranch
+        ? `Configured target branch: ${branch}. This local repository develops on that branch when the request does not name another one.`
+        : `The user explicitly selected branch ${branch}.`,
+      'Develop on this branch. Do not create or switch to another branch unless the user explicitly names one.',
+      'A TAPD ticket id still belongs in the commit message and backfill. It does not replace this branch.'
+    );
+  } else if (task?.taskBranch && isTapdAssociatedBranch(task.taskBranch)) {
     lines.push(`Candidate TAPD branch (still verify T1): ${task.taskBranch}`);
   }
 
-  if (policy.association) {
+  if (configuredBranch || explicitBranch) {
+    if (policy.association) {
+      const { entryType, entryId, shortId, url } = policy.association;
+      lines.push(
+        `TAPD association: ${entryType} ${entryId} (short_id=${shortId}).`,
+        url ? `TAPD URL: ${url}` : null
+      );
+    }
+  } else if (policy.association) {
     const { entryType, entryId, shortId, url, branchType } = policy.association;
     lines.push(
       `TAPD association: ${entryType} ${entryId} (short_id=${shortId}).`,

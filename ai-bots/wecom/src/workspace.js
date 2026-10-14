@@ -36,12 +36,12 @@ function workspaceE2e(raw) {
   return { e2e: { baseUrl, urlRole } };
 }
 
-export function parseWorkspaces(raw, { root, repository, baseBranch } = {}) {
+export function parseWorkspaces(raw, { root, repository, baseBranch, targetBranch = null } = {}) {
   const list = [];
   const seen = new Set();
   const entries = Array.isArray(raw) ? raw : [];
   for (const [index, item] of entries.entries()) {
-    const workspace = normalizeWorkspace(item, { root, index });
+    const workspace = normalizeWorkspace(item, { root, index, targetBranch });
     if (!workspace || seen.has(workspace.id)) continue;
     seen.add(workspace.id);
     list.push(workspace);
@@ -52,12 +52,12 @@ export function parseWorkspaces(raw, { root, repository, baseBranch } = {}) {
       name: '默认仓库',
       repository,
       baseBranch
-    }, { root, index: 0 }));
+    }, { root, index: 0, targetBranch }));
   }
   return list.filter(Boolean);
 }
 
-export function normalizeWorkspace(raw, { root, index = 0 } = {}) {
+export function normalizeWorkspace(raw, { root, index = 0, targetBranch = null } = {}) {
   if (!raw) return null;
   if (typeof raw === 'string') {
     const classified = classifyWorkspaceTarget(raw, root);
@@ -65,7 +65,8 @@ export function normalizeWorkspace(raw, { root, index = 0 } = {}) {
     return toWorkspace({
       id: classified.kind === 'local' ? `local-${index + 1}` : `repo-${index + 1}`,
       name: classified.kind === 'local' ? path.basename(classified.cwd) : classified.repository,
-      ...classified
+      ...classified,
+      targetBranch: classified.kind === 'local' ? targetBranch : null
     }, root);
   }
   const repository = nonEmpty(raw.repository ?? raw.repo ?? raw.url);
@@ -77,7 +78,8 @@ export function normalizeWorkspace(raw, { root, index = 0 } = {}) {
     cwd,
     repository,
     ...workspaceE2e(raw.e2e),
-    baseBranch: nonEmpty(raw.baseBranch ?? raw.branch) ?? 'main'
+    baseBranch: nonEmpty(raw.baseBranch ?? raw.branch) ?? 'main',
+    targetBranch: nonEmpty(raw.targetBranch) ?? (repository ? null : targetBranch)
   }, root);
 }
 
@@ -86,7 +88,8 @@ export function createWorkspaceStore(config = {}, { persistCurrent, refreshConfi
   let workspaces = parseWorkspaces(config.workspaces, {
     root,
     repository: config.repository,
-    baseBranch: config.baseBranch
+    baseBranch: config.baseBranch,
+    targetBranch: config.targetBranch ?? null
   });
   let currentId = pickCurrentId(workspaces, config.currentWorkspace);
   const perConversation = new Map();
@@ -103,7 +106,9 @@ export function createWorkspaceStore(config = {}, { persistCurrent, refreshConfi
       if (!refreshConfig) return false;
       const next = await refreshConfig();
       if (!Array.isArray(next?.workspaces)) return false;
-      const parsed = parseWorkspaces(next.workspaces, { root, baseBranch: config.baseBranch });
+      const parsed = parseWorkspaces(next.workspaces, {
+        root, baseBranch: config.baseBranch, targetBranch: next.targetBranch ?? config.targetBranch ?? null
+      });
       if (JSON.stringify(parsed) === JSON.stringify(workspaces)) return false;
       workspaces = parsed;
       if (!find(currentId)) currentId = pickCurrentId(workspaces, next.currentWorkspace);
@@ -152,6 +157,44 @@ export function classifyWorkspaceTarget(raw, root) {
 }
 
 /** Explicit labels only: file paths and PR URLs elsewhere are not a checkout. */
+export function validBranchName(value) {
+  const name = String(value ?? '').trim();
+  if (!name || name.length > 128) return false;
+  if (name.includes('..') || name.endsWith('/') || name.endsWith('.lock') || name.includes('@{')) return false;
+  return /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(name);
+}
+
+/** A labeled branch in the request. Ordinary words like “拉分支” are not a selection. */
+export function explicitDevelopmentBranch(text) {
+  const source = String(text ?? '');
+  const patterns = [
+    /(?:目标分支|开发分支|指定分支|分支名|分支)\s*[:：=]\s*["'`]?([A-Za-z0-9][A-Za-z0-9._/-]{0,127})/,
+    /\b(?:branch|targetBranch)\s*[:=]\s*["'`]?([A-Za-z0-9][A-Za-z0-9._/-]{0,127})/i,
+    /在\s+["'`]?([A-Za-z0-9][A-Za-z0-9._/-]{0,127})["'`]?\s+分支/
+  ];
+  for (const pattern of patterns) {
+    const match = source.match(pattern);
+    if (match && validBranchName(match[1])) return match[1];
+  }
+  return null;
+}
+
+/**
+ * Local development uses the configured target branch unless this request
+ * names one. Analysis and remote repositories do not inherit it.
+ */
+export function selectDevelopmentBranch({ requirement, workspace, intent, taskBranch = null } = {}) {
+  const developing = !intent || (!['analysis', 'question'].includes(intent.kind) && intent.needsCode !== false);
+  if (!developing) return { branch: null, source: null };
+  if (validBranchName(taskBranch)) return { branch: String(taskBranch).trim(), source: 'existing' };
+  const explicit = explicitDevelopmentBranch(requirement);
+  if (explicit) return { branch: explicit, source: 'explicit' };
+  if (workspace && !workspace.repository && validBranchName(workspace.targetBranch)) {
+    return { branch: workspace.targetBranch, source: 'configured' };
+  }
+  return { branch: null, source: null };
+}
+
 export function extractWorkspaceTargets(text) {
   const targets = [];
   const pattern = /(?:目标仓库|仓库路径|仓库目录|目标工作区|工作区|仓库)\s*[:：]\s*(?:"([^"]+)"|'([^']+)'|`([^`]+)`|([^\s，,；;。]+))/g;
@@ -219,6 +262,7 @@ export function toTaskWorkspace(workspace, root) {
       cwd,
       repository: workspace.repository,
       baseBranch: workspace.baseBranch ?? 'main',
+      targetBranch: null,
       mode: 'cloud',
       ...workspaceE2e(workspace.e2e)
     };
@@ -229,6 +273,7 @@ export function toTaskWorkspace(workspace, root) {
     cwd,
     repository: null,
     baseBranch: workspace.baseBranch ?? 'main',
+    targetBranch: workspace.targetBranch ?? null,
     mode: 'local',
     ...workspaceE2e(workspace.e2e)
   };
@@ -242,6 +287,7 @@ function toWorkspace(input, root) {
     cwd,
     repository: input.repository ?? null,
     baseBranch: input.baseBranch ?? 'main',
+    targetBranch: input.repository ? null : (input.targetBranch ?? null),
     mode: input.repository ? 'cloud' : 'local',
     ...workspaceE2e(input.e2e)
   };

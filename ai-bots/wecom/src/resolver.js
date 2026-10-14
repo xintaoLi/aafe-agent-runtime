@@ -32,6 +32,7 @@ import {
   extractWorkspaceTargets,
   formatWorkspaceList,
   formatWorkspacePrompt,
+  selectDevelopmentBranch,
   toTaskWorkspace
 } from './workspace.js';
 
@@ -207,6 +208,10 @@ async function createRequirementTask(requirement, context, manager, intent = nul
   }
   const botRoot = context.botRoot ?? process.cwd();
   const taskWorkspace = toTaskWorkspace(workspace ?? (needsWorkspace ? null : botWorkspace(botRoot)), botRoot);
+  const branchChoice = selectDevelopmentBranch({ requirement, workspace: taskWorkspace, intent });
+  const workspaceRecord = taskWorkspace
+    ? { ...taskWorkspace, branchSelection: branchChoice.source }
+    : taskWorkspace;
   const source = context.source;
   const id = source?.messageId
     ? `task-wecom-${createHash('sha256').update(JSON.stringify([source.chatbotId, source.conversationId, source.userId, source.messageId])).digest('hex').slice(0, 24).replace(/(.{16})(.{8})/, '$1-$2')}`
@@ -228,15 +233,15 @@ async function createRequirementTask(requirement, context, manager, intent = nul
     goal: requirement,
     requirement,
     provider,
-    repository: taskWorkspace?.repository ?? context.repository ?? null,
-    baseBranch: taskWorkspace?.baseBranch ?? context.baseBranch ?? 'main',
-    taskBranch: null,
-    workspace: taskWorkspace,
+    repository: workspaceRecord?.repository ?? context.repository ?? null,
+    baseBranch: workspaceRecord?.baseBranch ?? context.baseBranch ?? 'main',
+    taskBranch: branchChoice.branch,
+    workspace: workspaceRecord,
     ...(routed?.model ? { model: routed.model } : {}),
     source: context.source,
     context: {
       userRequest: requirement,
-      workspace: taskWorkspace,
+      workspace: workspaceRecord,
       attachments: context.attachments ?? [],
       tapd,
       provider,
@@ -244,7 +249,7 @@ async function createRequirementTask(requirement, context, manager, intent = nul
       ...(routed ? { model: routed } : {})
     }
   });
-  return { type: 'created', task, start: true, workspace: taskWorkspace, intent, model: routed, provider };
+  return { type: 'created', task, start: true, workspace: workspaceRecord, intent, model: routed, provider };
 }
 
 function buildTaskTapdContext(requirement, tapdConfig) {

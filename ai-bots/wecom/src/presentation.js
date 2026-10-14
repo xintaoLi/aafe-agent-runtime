@@ -119,6 +119,53 @@ function requirementLink(value) {
   return `需求：${clip(text, 120)}`;
 }
 
+const CONCLUSION_BRIEF_CHARS = 600;
+const CONCLUSION_BRIEF_LINES = 10;
+
+/**
+ * A long answer keeps a short visible conclusion. The detail is the whole
+ * answer, so the fold can show it without asking the user to send a command.
+ */
+export function splitLongConclusion(text, {
+  maxChars = CONCLUSION_BRIEF_CHARS,
+  maxLines = CONCLUSION_BRIEF_LINES
+} = {}) {
+  const full = String(text ?? '').trim();
+  if (!full) return { brief: '', detail: '' };
+  if (full.length <= maxChars && full.split('\n').length <= maxLines) return { brief: full, detail: '' };
+  const brief = takeBrief(full, maxChars, maxLines);
+  if (!brief || brief === full) return { brief: full, detail: '' };
+  return { brief, detail: full };
+}
+
+function takeBrief(full, maxChars, maxLines) {
+  const kept = [];
+  let chars = 0;
+  let lines = 0;
+  for (const paragraph of full.split(/\n{2,}/)) {
+    const piece = paragraph.trim();
+    if (!piece) continue;
+    const pieceLines = piece.split('\n').length;
+    if (kept.length && (chars + piece.length > maxChars || lines + pieceLines > maxLines)) break;
+    if (!kept.length && (piece.length > maxChars || pieceLines > maxLines)) {
+      return clipAtBoundary(piece, maxChars, maxLines);
+    }
+    kept.push(piece);
+    chars += piece.length;
+    lines += pieceLines;
+  }
+  return kept.join('\n\n').trim();
+}
+
+function clipAtBoundary(text, maxChars, maxLines) {
+  const limited = text.split('\n').slice(0, maxLines).join('\n');
+  if (limited.length <= maxChars) return limited.trim();
+  const cut = limited.slice(0, maxChars);
+  const end = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('！'), cut.lastIndexOf('？'), cut.lastIndexOf('\n'));
+  const brief = (end >= 40 ? cut.slice(0, end + 1) : cut).trim();
+  return brief || cut.trim();
+}
+
 function clip(text, max) {
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }

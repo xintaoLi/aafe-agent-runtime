@@ -154,7 +154,7 @@ export function renderProgressView({
 } = {}) {
   const dancing = animate && !finished && status !== 'canceling' && status !== 'canceled'
     && status !== 'completed' && status !== 'failed' && status !== 'blocked';
-  return clipUtf8KeepEnds(renderAgentUI(buildAgentUIState({
+  return fitStreamDocument(renderAgentUI(buildAgentUIState({
     header: header && dancing ? danceOnTitle(header, tick) : header,
     transcript,
     footer,
@@ -678,6 +678,63 @@ function toolDetail(tool) {
   const command = input.command ?? input.cmd;
   if (file && query) return `${file} · ${query}`;
   return String(file ?? query ?? command ?? '').slice(0, 160);
+}
+
+/**
+ * Prefer keeping the folded conclusion intact. Drop earlier thinking lines
+ * first; only then shorten the conclusion body. The closing tag stays so the
+ * client can still expand what remains.
+ */
+function fitStreamDocument(text, maxBytes) {
+  let value = String(text ?? '');
+  if (!Number.isFinite(maxBytes) || Buffer.byteLength(value) <= maxBytes) return value;
+  value = shrinkThinkingBeforeConclusion(value, maxBytes);
+  if (Buffer.byteLength(value) <= maxBytes) return value;
+  value = shrinkFoldedConclusion(value, maxBytes);
+  if (Buffer.byteLength(value) <= maxBytes) return value;
+  return clipUtf8KeepEnds(value, maxBytes);
+}
+
+function shrinkThinkingBeforeConclusion(text, maxBytes) {
+  const openToken = '<think>\n';
+  const closeToken = '\n</think>';
+  const mark = '\n**详细分析**\n';
+  const open = text.indexOf(openToken);
+  const close = text.indexOf(closeToken, open + openToken.length);
+  if (open < 0 || close < 0) return text;
+  const markAt = text.indexOf(mark, open);
+  const splitAt = markAt > open && markAt < close ? markAt : close;
+  const lines = text.slice(open + openToken.length, splitAt).split('\n').filter(Boolean);
+  if (lines.length < 2) return text;
+  let count = lines.length;
+  let next = text;
+  while (count > 1 && Buffer.byteLength(next) > maxBytes) {
+    count = Math.max(1, Math.floor(count / 2));
+    const kept = lines.slice(-count).join('\n');
+    next = text.slice(0, open + openToken.length) + kept + text.slice(splitAt);
+  }
+  return next;
+}
+
+function shrinkFoldedConclusion(text, maxBytes) {
+  const mark = '\n**详细分析**\n';
+  const closeToken = '\n</think>';
+  const markAt = text.indexOf(mark);
+  const close = text.indexOf(closeToken, markAt + mark.length);
+  if (markAt < 0 || close < 0) return text;
+  const prefix = text.slice(0, markAt + mark.length);
+  const suffix = text.slice(close);
+  const note = '\n…（超出单条消息长度，折叠内已截断）\n';
+  let room = maxBytes - Buffer.byteLength(prefix) - Buffer.byteLength(suffix) - Buffer.byteLength(note);
+  if (room < 120) return text;
+  const body = text.slice(markAt + mark.length, close);
+  return `${prefix}${clipUtf8ByBudget(body, room)}${note}${suffix}`;
+}
+
+function clipUtf8ByBudget(text, maxBytes) {
+  const buffer = Buffer.from(String(text ?? ''), 'utf8');
+  if (buffer.length <= maxBytes) return text;
+  return buffer.subarray(0, maxBytes).toString('utf8').replace(/\uFFFD$/, '');
 }
 
 function clipUtf8KeepEnds(text, maxBytes) {

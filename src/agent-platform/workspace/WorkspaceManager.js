@@ -224,6 +224,16 @@ export class WorkspaceManager {
     if (!repoRoot) return shared(base, repoRoot);
     try {
       const worktree = await this.#ensureWorktree(task, repoRoot);
+      if (worktree.shared) {
+        return {
+          mode: 'shared',
+          cwd: worktree.cwd,
+          repoRoot,
+          baseRef: worktree.branch,
+          branch: worktree.branch,
+          lockKey: worktree.cwd
+        };
+      }
       return {
         mode: 'worktree',
         cwd: worktree.cwd,
@@ -233,6 +243,7 @@ export class WorkspaceManager {
         lockKey: worktree.cwd
       };
     } catch (error) {
+      if (/^workspace-target-branch-/.test(error instanceof Error ? error.message : '')) throw error;
       // A repository that cannot host a worktree — a shallow clone, a busy
       if (task.provider === 'codex') throw new Error('codex-git-blocked:worktree-provisioning-failed');
       // index, no disk — must not stop the task. It runs shared and locked,
@@ -268,11 +279,36 @@ export class WorkspaceManager {
     // branch in two worktrees, which is the one-to-one binding this wants for
     // free, and a re-created checkout that detached instead would strand every
     // commit the task has already made.
-    const branch = await this.#localBranch(repoRoot, task?.taskBranch);
-    if (branch) {
-      await this.#git(['worktree', 'add', dir, branch], repoRoot);
-      await this.#shareInto(dir, repoRoot, task);
-      return { cwd: dir, baseRef: branch, branch };
+    const requested = String(task?.taskBranch ?? '').trim();
+    if (requested) {
+      try { await this.#git(['check-ref-format', '--branch', requested], repoRoot); }
+      catch { throw new Error(`workspace-target-branch-invalid:${requested}`); }
+      const owner = await this.#worktreeForBranch(repoRoot, requested);
+      const primary = task?.workspace?.cwd ? await realpath(task.workspace.cwd).catch(() => path.resolve(task.workspace.cwd)) : '';
+      if (owner && primary && owner === primary) {
+        return { shared: true, cwd: owner, branch: requested };
+      }
+      if (owner) throw new Error(`workspace-target-branch-busy:${requested}`);
+      const existing = await this.#localBranch(repoRoot, requested);
+      if (existing) {
+        await this.#git(['worktree', 'add', dir, existing], repoRoot);
+        await this.#shareInto(dir, repoRoot, task);
+        return { cwd: dir, baseRef: existing, branch: existing };
+      }
+      // A configured or explicitly named development branch is created from the
+      // trunk when the repository does not have it yet. Any other unknown name
+      // stays detached so the agent can still choose the real branch itself.
+      const configured = String(task?.workspace?.targetBranch ?? '').trim();
+      const selection = task?.workspace?.branchSelection;
+      const shouldCreate = requested === configured
+        || selection === 'configured'
+        || selection === 'explicit';
+      if (shouldCreate) {
+        const baseRef = await this.#resolveBaseRef(repoRoot, task?.baseBranch);
+        await this.#git(['worktree', 'add', '-b', requested, dir, baseRef], repoRoot);
+        await this.#shareInto(dir, repoRoot, task);
+        return { cwd: dir, baseRef, branch: requested };
+      }
     }
     const baseRef = await this.#resolveBaseRef(repoRoot, task?.baseBranch);
     // Detached on purpose. AAFE's branch rules forbid `aafe/task/<id>` as a
@@ -381,6 +417,17 @@ export class WorkspaceManager {
       if (found.trim()) return candidate;
     }
     return 'HEAD';
+  }
+
+  async #worktreeForBranch(repoRoot, branch) {
+    const out = await this.#git(['worktree', 'list', '--porcelain'], repoRoot).catch(() => '');
+    let current = null;
+    let owner = null;
+    for (const line of out.split('\n')) {
+      if (line.startsWith('worktree ')) current = await realpath(line.slice('worktree '.length).trim()).catch(() => path.resolve(line.slice('worktree '.length).trim()));
+      if (line === `branch refs/heads/${branch}`) owner = current;
+    }
+    return owner;
   }
 
   async #worktreePaths(repoRoot) {

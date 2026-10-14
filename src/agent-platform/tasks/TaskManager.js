@@ -1026,7 +1026,10 @@ export function buildWorkspacePromptSection(execution) {
     );
   } else if (execution.mode === 'shared') {
     lines.push(
-      `Workspace: ${execution.cwd} (shared checkout, held exclusively for this run)`
+      `Workspace: ${execution.cwd} (shared checkout, held exclusively for this run)`,
+      execution.branch
+        ? `Already on branch ${execution.branch}. Develop there and do not switch unless the user explicitly names another branch.`
+        : null
     );
   }
   if (execution.port) {

@@ -24,7 +24,7 @@
  * not private reasoning or an inferred count of completed work.
  */
 
-import { renderTaskPresentation } from './presentation.js';
+import { renderTaskPresentation, splitLongConclusion } from './presentation.js';
 import { redactDisplayText } from './logger.js';
 
 export const THINKING_PREVIEW_LIMIT = 3;
@@ -175,18 +175,31 @@ export function renderAgentUI(state, { thinkTag = false } = {}) {
   if (state.header) parts.push(state.header);
   if (shouldShowStatusLine(state) && !thinkTag) parts.push(`**${state.label}**`);
 
+  // Each closed `<think>` becomes its own 「已完成思考」. The first is the
+  // work log. A long analysis is a second block appended after the brief
+  // conclusion, so opening it does not mix the two.
+  const folding = Boolean(thinkTag) && state.finished && !state.thinking.expanded;
+  const fullSummary = String(state.presentation?.summary ?? state.result?.content ?? '').trim();
+  const split = folding ? splitLongConclusion(fullSummary) : { brief: fullSummary, detail: '' };
+  const detail = split.detail.replace(/<\/?think>/gi, '');
+  const presentation = state.presentation && detail
+    ? { ...state.presentation, summary: split.brief }
+    : state.presentation;
+
   const thinking = renderThinkingSection(state, { thinkTag });
   if (thinking) parts.push(thinking);
   if (state.current) parts.push(state.current);
 
   if (state.finished && state.status !== 'canceled') {
-    const result = state.presentation
-      ? renderTaskPresentation(state.presentation, { expanded: state.thinking.expanded })
-      : [state.label ? `**${state.label}**` : '', state.result?.content].filter(Boolean).join('\n');
+    const result = presentation
+      ? renderTaskPresentation(presentation, { expanded: state.thinking.expanded })
+      : [state.label ? `**${state.label}**` : '', detail ? split.brief : state.result?.content].filter(Boolean).join('\n');
     if (result) parts.push(`---\n**${RESULT_HEADING}**\n${result}`);
+    if (detail) parts.push('点开下方折叠查看详细分析。');
   }
   if (state.status === 'canceled' && !thinking) parts.push('任务已被用户终止。');
   appendTaskMeta(parts, state, { running: !state.finished });
+  if (detail && state.status !== 'canceled') parts.push(`<think>\n**详细分析**\n${detail}\n</think>`);
   return parts.filter(Boolean).join('\n\n') || (state.finished ? '' : '正在处理…');
 }
 
@@ -362,7 +375,7 @@ function synthesizeConclusion({ lastAssistant, uiStatus, taskId, transcript = []
       : '任务长时间无新输出，已停止等待。');
   }
   const text = String(lastAssistant ?? '').trim();
-  if (text) return clipSummary(text, 1200);
+  if (text) return text;
   if (uiStatus === 'failed') return detail || '任务失败，未返回详细原因。';
   if (uiStatus === 'canceled') return detail || '任务已终止。';
   if (uiStatus === 'completed') return '任务已完成，但 Agent 未给出文字说明。';

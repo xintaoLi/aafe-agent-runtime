@@ -472,6 +472,46 @@ assert.equal(createdLocal.task.workspace.mode, 'local');
 assert.equal(createdLocal.task.workspace.cwd, tmp);
 createdLocal.task.status = 'completed';
 
+const targetWorkspace = { id: 'app', cwd: tmp, targetBranch: 'feat/dev', baseBranch: 'main', mode: 'local' };
+const configuredBranch = await resolveWeComAction(
+  { type: 'create', requirement: '增加搜索 https://tapd.woa.com/tapd_fe/123/story/detail/1012345678901234567', intent: { kind: 'code', needsCode: true } },
+  {
+    source: { ...sourceFromFrame(textFrame), messageId: 'target-branch-msg' },
+    workspace: targetWorkspace,
+    botRoot: tmp
+  },
+  createFakeManager()
+);
+assert.equal(configuredBranch.task.taskBranch, 'feat/dev');
+assert.equal(configuredBranch.task.workspace.branchSelection, 'configured');
+const configuredPrompt = buildTaskPrompt(configuredBranch.task, { tapd: { enabled: true } });
+assert.match(configuredPrompt, /Configured target branch: feat\/dev/);
+assert.match(configuredPrompt, /short_id=/);
+assert.doesNotMatch(configuredPrompt, /Required branch:/);
+
+const explicitBranch = await resolveWeComAction(
+  { type: 'create', requirement: '分支：release/1.2 增加搜索', intent: { kind: 'code', needsCode: true } },
+  {
+    source: { ...sourceFromFrame(textFrame), messageId: 'explicit-branch-msg' },
+    workspace: targetWorkspace,
+    botRoot: tmp
+  },
+  createFakeManager()
+);
+assert.equal(explicitBranch.task.taskBranch, 'release/1.2');
+assert.equal(explicitBranch.task.workspace.branchSelection, 'explicit');
+
+const analysisKeepsBranch = await resolveWeComAction(
+  { type: 'create', requirement: '只看结构', intent: { kind: 'analysis', needsCode: false } },
+  {
+    source: { ...sourceFromFrame(textFrame), messageId: 'analysis-branch-msg' },
+    workspace: targetWorkspace,
+    botRoot: tmp
+  },
+  createFakeManager()
+);
+assert.equal(analysisKeepsBranch.task.taskBranch, null);
+
 manager.tasks[0].status = 'running';
 manager.tasks.push({
   id: 'task-other',
@@ -1648,6 +1688,14 @@ const store = createWorkspaceStore({
 assert.equal(store.getActive().id, 'aafe');
 assert.equal(store.switchTo('demo').repository, 'owner/demo');
 assert.equal(parseWorkspaces([{ id: 'x', cwd: tmp }]).length, 1);
+const inheritedBranches = parseWorkspaces([
+  { id: 'app', cwd: tmp },
+  { id: 'custom', cwd: tmp, targetBranch: 'release/x' },
+  { id: 'remote', repository: 'owner/repo' }
+], { root: tmp, targetBranch: 'feat/dev' });
+assert.equal(inheritedBranches.find((item) => item.id === 'app').targetBranch, 'feat/dev');
+assert.equal(inheritedBranches.find((item) => item.id === 'custom').targetBranch, 'release/x');
+assert.equal(inheritedBranches.find((item) => item.id === 'remote').targetBranch, null);
 const e2eStore = createWorkspaceStore({ root: tmp, workspaces: [
   { id: 'test-app', cwd: tmp, e2e: { baseUrl: 'https://test.example.com/#/logs?bizId=2' } },
   { id: 'other-app', cwd: tmp }
@@ -2082,6 +2130,76 @@ const uiState = buildAgentUIState({
 assert.equal(uiState.status, 'completed');
 assert.equal(uiState.thinking.total, 1);
 assert.match(uiState.result.content, /问题在复制按钮/);
+
+const longSummary = Array.from({ length: 30 }, (_, index) => `第 ${index + 1} 段：检索页浮层需要统一生命周期。`).join('\n\n');
+const foldedConclusion = renderProgressView({
+  thinkTag: true,
+  finished: true,
+  status: 'completed',
+  taskId: 'task-fold',
+  presentation: {
+    label: '已完成',
+    status: 'completed',
+    requirement: '',
+    summary: longSummary,
+    question: '',
+    issue: '',
+    remaining: [],
+    evidence: [],
+    files: [],
+    pr: ''
+  },
+  transcript: [{ kind: 'assistant', text: '先核对浮层实现。' }]
+});
+const foldedBlocks = [...foldedConclusion.matchAll(/<think>([\s\S]*?)<\/think>/g)].map((match) => match[1]);
+assert.equal(foldedBlocks.length, 2);
+assert.match(foldedBlocks[0], /先核对浮层实现/);
+assert.doesNotMatch(foldedBlocks[0], /第 30 段/);
+assert.match(foldedBlocks[1], /详细分析[\s\S]*第 30 段/);
+assert.match(foldedConclusion, /<\/think>[\s\S]*结论[\s\S]*第 1 段[\s\S]*<think>/);
+assert.match(foldedConclusion, /点开下方折叠查看详细分析/);
+assert.doesNotMatch(foldedConclusion, /完整结果见/);
+assert.doesNotMatch(foldedConclusion.split('</think>').pop(), /第 30 段/);
+const shortConclusion = renderProgressView({
+  thinkTag: true,
+  finished: true,
+  status: 'completed',
+  presentation: {
+    label: '已完成',
+    status: 'completed',
+    requirement: '',
+    summary: '修改已完成。',
+    question: '',
+    issue: '',
+    remaining: [],
+    evidence: [],
+    files: [],
+    pr: ''
+  }
+});
+assert.doesNotMatch(shortConclusion, /完整结论/);
+const packed = renderProgressView({
+  thinkTag: true,
+  finished: true,
+  status: 'completed',
+  maxBytes: 2500,
+  presentation: {
+    label: '已完成',
+    status: 'completed',
+    requirement: '',
+    summary: longSummary,
+    question: '',
+    issue: '',
+    remaining: [],
+    evidence: [],
+    files: [],
+    pr: ''
+  },
+  transcript: Array.from({ length: 40 }, (_, index) => ({ kind: 'assistant', text: `步骤 ${index}：继续核对弹层。` }))
+});
+assert.ok(Buffer.byteLength(packed) <= 2500);
+assert.match(packed, /<\/think>/);
+assert.match(packed, /详细分析/);
 
 const compactNativeThinking = renderProgressView({
   header: '> **user-a：**\n> 修复检索页交互',
