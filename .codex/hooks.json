@@ -1,0 +1,24 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/Users/lixintao/github/aafe-agent-runtime/.codex/hooks/run-hook.cmd' aafe-session-start",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/Users/lixintao/github/aafe-agent-runtime/.codex/hooks/run-hook.cmd' aafe-task-completion",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

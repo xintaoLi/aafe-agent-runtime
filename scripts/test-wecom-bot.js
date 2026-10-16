@@ -2152,12 +2152,11 @@ const foldedConclusion = renderProgressView({
   transcript: [{ kind: 'assistant', text: '先核对浮层实现。' }]
 });
 const foldedBlocks = [...foldedConclusion.matchAll(/<think>([\s\S]*?)<\/think>/g)].map((match) => match[1]);
-assert.equal(foldedBlocks.length, 2);
-assert.match(foldedBlocks[0], /先核对浮层实现/);
-assert.doesNotMatch(foldedBlocks[0], /第 30 段/);
-assert.match(foldedBlocks[1], /详细分析[\s\S]*第 30 段/);
-assert.match(foldedConclusion, /<\/think>[\s\S]*结论[\s\S]*第 1 段[\s\S]*<think>/);
-assert.match(foldedConclusion, /点开下方折叠查看详细分析/);
+assert.equal(foldedBlocks.length, 1);
+assert.match(foldedBlocks[0], /先核对浮层实现[\s\S]*详细分析[\s\S]*第 30 段/);
+assert.match(foldedConclusion, /<\/think>[\s\S]*结论[\s\S]*第 1 段/);
+assert.match(foldedConclusion, /点开上方「已完成思考」查看详细分析/);
+assert.doesNotMatch(foldedConclusion, /<think>[\s\S]*<\/think>[\s\S]*<think>/);
 assert.doesNotMatch(foldedConclusion, /完整结果见/);
 assert.doesNotMatch(foldedConclusion.split('</think>').pop(), /第 30 段/);
 const shortConclusion = renderProgressView({

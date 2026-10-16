@@ -175,9 +175,9 @@ export function renderAgentUI(state, { thinkTag = false } = {}) {
   if (state.header) parts.push(state.header);
   if (shouldShowStatusLine(state) && !thinkTag) parts.push(`**${state.label}**`);
 
-  // Each closed `<think>` becomes its own 「已完成思考」. The first is the
-  // work log. A long analysis is a second block appended after the brief
-  // conclusion, so opening it does not mix the two.
+  // WeCom lifts only the first `<think>…</think>` into 「已完成思考」.
+  // A later pair stays in the answer and is printed as literal tags, so the
+  // full analysis has to sit inside that first block, before the conclusion.
   const folding = Boolean(thinkTag) && state.finished && !state.thinking.expanded;
   const fullSummary = String(state.presentation?.summary ?? state.result?.content ?? '').trim();
   const split = folding ? splitLongConclusion(fullSummary) : { brief: fullSummary, detail: '' };
@@ -186,7 +186,7 @@ export function renderAgentUI(state, { thinkTag = false } = {}) {
     ? { ...state.presentation, summary: split.brief }
     : state.presentation;
 
-  const thinking = renderThinkingSection(state, { thinkTag });
+  const thinking = renderThinkingSection(state, { thinkTag, detail });
   if (thinking) parts.push(thinking);
   if (state.current) parts.push(state.current);
 
@@ -195,11 +195,10 @@ export function renderAgentUI(state, { thinkTag = false } = {}) {
       ? renderTaskPresentation(presentation, { expanded: state.thinking.expanded })
       : [state.label ? `**${state.label}**` : '', detail ? split.brief : state.result?.content].filter(Boolean).join('\n');
     if (result) parts.push(`---\n**${RESULT_HEADING}**\n${result}`);
-    if (detail) parts.push('点开下方折叠查看详细分析。');
+    if (detail) parts.push('点开上方「已完成思考」查看详细分析。');
   }
   if (state.status === 'canceled' && !thinking) parts.push('任务已被用户终止。');
   appendTaskMeta(parts, state, { running: !state.finished });
-  if (detail && state.status !== 'canceled') parts.push(`<think>\n**详细分析**\n${detail}\n</think>`);
   return parts.filter(Boolean).join('\n\n') || (state.finished ? '' : '正在处理…');
 }
 
@@ -284,10 +283,13 @@ export function mergeText(previous, next) {
   return `${previous}${incoming}`;
 }
 
-function renderThinkingSection(state, { thinkTag = false } = {}) {
+function renderThinkingSection(state, { thinkTag = false, detail = '' } = {}) {
   const { thinking, status } = state;
   if (status === 'canceled') return renderCanceledSteps(thinking, { thinkTag });
-  if (!thinking.total) return '';
+  const folded = detail && thinkTag && state.thinkClosed ? `\n\n**详细分析**\n${detail}` : '';
+  if (!thinking.total) {
+    return folded ? `<think>${folded}\n</think>` : '';
+  }
   // A collapsible block costs no screen space while closed, so it carries the
   // whole log — that is what makes "expand" worth having. Only the quoted
   // fallback, which is always visible, has to stay short.
@@ -311,7 +313,7 @@ function renderThinkingSection(state, { thinkTag = false } = {}) {
   // may follow it. The terminal frame closes the block before rendering the
   // conclusion and conversation id.
   return thinkTag
-    ? `<think>\n${body}${state.thinkClosed ? '\n</think>' : ''}`
+    ? `<think>\n${body}${folded}${state.thinkClosed ? '\n</think>' : ''}`
     : asQuotedSection(body, thinking.expanded);
 }
 
