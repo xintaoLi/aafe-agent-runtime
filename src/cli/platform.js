@@ -31,6 +31,7 @@ import { CONTEXT_FORMATS, renderContextPackage } from '../ide-bridge/context/ren
 import { renderImpactMarkdown } from '../knowledge/report/impactMarkdown.js';
 import { listRuns, replayRun } from '../agent-platform/state/RunStore.js';
 import { loadE2eConfig, NEED_BASE_URL_PROMPT, NEED_URL_ROLE_PROMPT } from '../testing/e2e/config.js';
+import { runLocalMockCommand } from '../testing/e2e/localMock.js';
 import { NEED_AUTH_PROMPT } from '../testing/e2e/auth.js';
 import { withE2eConfigRoots } from '../testing/e2e/configContext.js';
 
@@ -385,6 +386,15 @@ async function runTestWithConfig(root, args = []) {
     process.exitCode = 3;
     return null;
   }
+  if (options.localMock) {
+    const payload = runLocalMockCommand(root, {
+      run: options.run === true,
+      write: options.writeCases === true
+    });
+    console.log(JSON.stringify({ command: 'aafe test --local-mock', ...payload }, null, 2));
+    if (payload.status === 'failed') process.exitCode = 1;
+    return payload;
+  }
 
   const e2e = await loadE2eConfig(root, null, {
     baseUrl: options.baseUrl,
@@ -675,6 +685,7 @@ export function parsePlatformArgs(args = []) {
     if (arg.startsWith('--replay=')) { options.replay = arg.slice('--replay='.length); continue; }
     if (arg.startsWith('--output=')) { options.output = arg.slice('--output='.length); continue; }
     if (arg.startsWith('--limit=')) { options.limit = Number.parseInt(arg.slice('--limit='.length), 10) || undefined; continue; }
+    if (arg === '--local-mock') { options.localMock = true; continue; }
     if (arg === '--diff') { options.diff = ''; continue; }
     if (arg.startsWith('--diff=')) { options.diff = arg.slice('--diff='.length); continue; }
     if (arg.startsWith('--requirement=')) { options.requirement = arg.slice('--requirement='.length); continue; }

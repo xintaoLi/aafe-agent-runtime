@@ -19,9 +19,10 @@
  */
 
 import { execFile } from 'node:child_process';
-import { access, mkdir, readFile, readdir, realpath, symlink, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, readFile, readdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { localMockAssetPaths } from '../../testing/e2e/localMock.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -49,6 +50,23 @@ export const DEFAULT_SHARED_PATHS = Object.freeze([
     path: 'node_modules',
     shadow: Object.freeze(['.cache', '.vite', '.turbo', '.parcel-cache'])
   })
+]);
+
+/**
+ * Cursor and Codex discover these from the working tree they are started in.
+ * A worktree only receives what Git checked out, so local skills, rules and
+ * MCP files that live on the main checkout have to be copied across.
+ */
+export const WORKTREE_AGENT_CONFIG = Object.freeze([
+  '.cursor/skills',
+  '.cursor/rules',
+  '.cursor/mcp.json',
+  '.codex/skills',
+  '.codex/rules',
+  '.codex/config.toml',
+  '.agents/skills',
+  '.agents/rules',
+  '.aafe/e2e/mock'
 ]);
 
 const EXCLUDE_HEADER = '# AAFE task worktrees borrow these from the main checkout';
@@ -365,6 +383,82 @@ export class WorkspaceManager {
       }
     }
     if (linked.length) await this.#exclude(repoRoot, linked);
+    await this.#replicateAgentConfig(dir, repoRoot);
+  }
+
+  /**
+   * Copy the main checkout's agent config into this worktree. Ignored files
+   * stay ignored. Untracked copies are hidden from this worktree only, and
+   * tracked files that differ from the branch are marked skip-worktree so the
+   * borrowed config is not committed as part of the task.
+   */
+  async #replicateAgentConfig(dir, repoRoot) {
+    if (path.resolve(dir) === path.resolve(repoRoot)) return;
+    const copied = [];
+    for (const relative of [...WORKTREE_AGENT_CONFIG, ...localMockAssetPaths(repoRoot)]) {
+      const from = path.join(repoRoot, relative);
+      if (!(await exists(from))) continue;
+      const to = path.join(dir, relative);
+      try {
+        await mkdir(path.dirname(to), { recursive: true });
+        await cp(from, to, { recursive: true, force: true, dereference: true });
+        copied.push(relative);
+      } catch (error) {
+        this.logger?.warn?.(`workspace-agent-config-copy-failed:${relative}:${describe(error)}`);
+      }
+    }
+    if (copied.length) {
+      const sealRoots = [...copied];
+      for (const relative of copied) {
+        if (WORKTREE_AGENT_CONFIG.some((root) => relative === root || relative.startsWith(`${root}/`))) continue;
+        const top = relative.split(/[\\/]/)[0];
+        if (top && top !== relative && !sealRoots.includes(top)) sealRoots.push(top);
+      }
+      await this.#sealAgentConfig(dir, sealRoots);
+    }
+  }
+
+  async #sealAgentConfig(dir, roots) {
+    const status = await this.#git(
+      ['status', '--porcelain', '--untracked-files=all', '--', ...roots],
+      dir
+    ).catch(() => '');
+    const untracked = roots.filter((root) => root && !root.includes('/') && !root.includes('\\'));
+    const dirty = [];
+    for (const line of status.split('\n')) {
+      if (line.length < 4) continue;
+      const file = line.slice(3).replace(/^"|"$/g, '').split(' -> ').pop().replace(/\/$/, '');
+      if (!file || !roots.some((root) => file === root || file.startsWith(`${root}/`) || root.startsWith(`${file}/`))) continue;
+      if (line.startsWith('??')) untracked.push(file);
+      else dirty.push(file);
+    }
+    if (untracked.length) await this.#excludeWorktree(dir, untracked);
+    if (dirty.length) {
+      await this.#git(['update-index', '--skip-worktree', '--', ...dirty], dir).catch((error) => {
+        this.logger?.warn?.(`workspace-agent-config-skip-worktree-failed:${describe(error)}`);
+      });
+    }
+  }
+
+  async #excludeWorktree(dir, names) {
+    const gitDir = (await this.#git(['rev-parse', '--absolute-git-dir'], dir).catch(() => '')).trim();
+    if (!gitDir) return;
+    const file = path.join(gitDir, 'info', 'aafe-agent-config-exclude');
+    const current = await readFile(file, 'utf8').catch(() => '');
+    const missing = [...new Set(names)].map((name) => `/${name}`).filter((line) => !current.split('\n').includes(line));
+    if (missing.length) {
+      await mkdir(path.dirname(file), { recursive: true });
+      const prefix = current && !current.endsWith('\n') ? '\n' : '';
+      await writeFile(file, `${current}${prefix}${missing.join('\n')}\n`, 'utf8');
+    }
+    // Per-worktree excludes are ignored until the common config opts in.
+    await this.#git(['config', 'extensions.worktreeConfig', 'true'], dir).catch(() => {});
+    const configured = (await this.#git(['config', '--worktree', '--get', 'core.excludesFile'], dir).catch(() => '')).trim();
+    if (configured !== file) {
+      await this.#git(['config', '--worktree', 'core.excludesFile', file], dir).catch((error) => {
+        this.logger?.warn?.(`workspace-agent-config-exclude-failed:${describe(error)}`);
+      });
+    }
   }
 
   async #isIgnored(name, repoRoot) {

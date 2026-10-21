@@ -70,6 +70,38 @@ try {
     source: { type: 'bridge' }, requirement: '执行 TAPD 周任务。\n测试类型：e2e\n',
     workspace: { cwd: '/repo/packages/web', repository: null }
   }, { mode: 'local' }, '/aafe', { cwd: '/worktrees/task-1' }), /Weekly Mock E2E/);
+
+  const localMockRoot = await mkdtemp(path.join(os.tmpdir(), 'aafe-local-mock-'));
+  await writeFile(path.join(localMockRoot, 'package.json'), JSON.stringify({
+    scripts: { 'e2e:mock': 'node ./tools/e2e-mock.mjs' }
+  }));
+  await mkdir(path.join(localMockRoot, '.aafe/e2e/mock/scenes/retrieve'), { recursive: true });
+  await writeFile(path.join(localMockRoot, '.aafe/e2e/mock/scenes/retrieve/search.json'), '{}\n');
+  const localMockPrompt = buildE2ePromptSection({
+    workspace: { cwd: localMockRoot, repository: null }
+  }, { mode: 'local' }, '/aafe', { cwd: '/worktrees/task-1' });
+  assert.match(localMockPrompt, /AAFE Local Mock E2E/);
+  assert.match(localMockPrompt, /npm run e2e:mock/);
+  assert.match(localMockPrompt, /scenes: retrieve/);
+  assert.match(localMockPrompt, /not-run, never pass/);
+  assert.match(localMockPrompt, /Command argv/);
+  assert.match(localMockPrompt, /Do not add --run to this diff command/);
+  assert.match(localMockPrompt, /existing cases cover this change/);
+  assert.match(localMockPrompt, /realtime data the mock cannot represent/);
+  const scenesOnly = await mkdtemp(path.join(os.tmpdir(), 'aafe-local-mock-scenes-'));
+  await mkdir(path.join(scenesOnly, '.aafe/e2e/mock/scenes/home'), { recursive: true });
+  const scenesOnlyPrompt = buildE2ePromptSection({
+    workspace: { cwd: scenesOnly, repository: null }
+  }, { mode: 'local' }, '/aafe', { cwd: '/worktrees/task-1' });
+  assert.match(scenesOnlyPrompt, /no e2e:mock script/);
+  assert.match(scenesOnlyPrompt, /Command argv/);
+  assert.match(buildE2ePromptSection({
+    source: { type: 'bridge' },
+    requirement: '执行 TAPD 周任务。\n测试类型：e2e\n',
+    workspace: { cwd: localMockRoot, repository: null }
+  }, { mode: 'local' }, '/aafe', { cwd: '/worktrees/task-1' }), /Weekly Mock E2E/);
+  await rm(localMockRoot, { recursive: true, force: true });
+  await rm(scenesOnly, { recursive: true, force: true });
   assert.deepEqual(resolveConfiguredTaskWorkspace({
     id: 'old-task', workspace: { id: 'web', cwd: '/repo/web' }
   }, [{ id: 'web', cwd: '/repo/web', sharedPaths: ['.aafe/docs'] }]).workspace.sharedPaths, ['.aafe/docs']);
@@ -658,7 +690,10 @@ try {
   await mkdir(repo, { recursive: true });
   await execFileAsync('git', ['init', '-q', '-b', 'main', '.'], { cwd: repo });
   await writeFile(path.join(repo, 'a.txt'), 'hello\n', 'utf8');
-  await writeFile(path.join(repo, '.gitignore'), 'node_modules/\npackages/web/.aafe/docs/\n', 'utf8');
+  await writeFile(path.join(repo, '.gitignore'), 'node_modules/\npackages/web/.aafe/docs/\n.cursor/mcp.json\n.cursor/skills/\n.codex/\n.agents/\n.aafe/e2e/mock/\n.docs/\n', 'utf8');
+  await writeFile(path.join(repo, 'package.json'), `${JSON.stringify({ scripts: { 'e2e:mock': 'node .docs/architecture-chema/工具/e2e-mock.mjs' } })}\n`, 'utf8');
+  await mkdir(path.join(repo, '.cursor/rules'), { recursive: true });
+  await writeFile(path.join(repo, '.cursor/rules/tracked.mdc'), 'from-commit\n', 'utf8');
   await mkdir(path.join(repo, 'node_modules', 'left-pad'), { recursive: true });
   await writeFile(path.join(repo, 'node_modules', 'left-pad', 'package.json'), '{"v":1}\n', 'utf8');
   await mkdir(path.join(repo, 'packages/web/.aafe/docs/architecture-chema/mock'), { recursive: true });
@@ -670,6 +705,19 @@ try {
     '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-qm', 'init'
   ], { cwd: repo });
 
+  await mkdir(path.join(repo, '.cursor/skills/local'), { recursive: true });
+  await writeFile(path.join(repo, '.cursor/skills/local/SKILL.md'), '# local skill\n', 'utf8');
+  await writeFile(path.join(repo, '.cursor/mcp.json'), '{"mcpServers":{"tapd":{}}}\n', 'utf8');
+  await mkdir(path.join(repo, '.codex'), { recursive: true });
+  await writeFile(path.join(repo, '.codex/config.toml'), 'model = "local"\n', 'utf8');
+  await mkdir(path.join(repo, '.agents/skills/local'), { recursive: true });
+  await writeFile(path.join(repo, '.agents/skills/local/SKILL.md'), '# agent skill\n', 'utf8');
+  await mkdir(path.join(repo, '.aafe/e2e/mock/scenes/retrieve'), { recursive: true });
+  await writeFile(path.join(repo, '.aafe/e2e/mock/scenes/retrieve/search.json'), '{"q":1}\n', 'utf8');
+  await mkdir(path.join(repo, '.docs/architecture-chema/mock'), { recursive: true });
+  await mkdir(path.join(repo, '.docs/architecture-chema/工具'), { recursive: true });
+  await writeFile(path.join(repo, '.docs/architecture-chema/mock/scene.json'), '{"scene":"retrieve"}\n', 'utf8');
+  await writeFile(path.join(repo, '.docs/architecture-chema/工具/e2e-mock.mjs'), 'export {};\n', 'utf8');
   const workspaces = new WorkspaceManager({ logger: { warn() {} } });
   const inRepo = (id) => ({ id, baseBranch: 'main', workspace: { cwd: repo, mode: 'local' } });
   const leaseA = await workspaces.acquire(inRepo('task-wt-a'));
@@ -728,6 +776,19 @@ try {
   // Borrowing must not leave the worktree dirty, in either checkout.
   const { stdout: leasedStatus } = await execFileAsync('git', ['status', '--porcelain'], { cwd: leaseA.cwd });
   assert.equal(leasedStatus.trim(), '');
+  assert.equal((await readFile(path.join(leaseA.cwd, '.cursor/mcp.json'), 'utf8')).trim(), '{"mcpServers":{"tapd":{}}}');
+  assert.match(await readFile(path.join(leaseA.cwd, '.cursor/skills/local/SKILL.md'), 'utf8'), /local skill/);
+  assert.match(await readFile(path.join(leaseA.cwd, '.codex/config.toml'), 'utf8'), /local/);
+  assert.match(await readFile(path.join(leaseA.cwd, '.agents/skills/local/SKILL.md'), 'utf8'), /agent skill/);
+  assert.equal((await readFile(path.join(leaseA.cwd, '.aafe/e2e/mock/scenes/retrieve/search.json'), 'utf8')).trim(), '{"q":1}');
+  assert.match(await readFile(path.join(leaseA.cwd, '.docs/architecture-chema/工具/e2e-mock.mjs'), 'utf8'), /export/);
+  assert.match(await readFile(path.join(leaseA.cwd, '.docs/architecture-chema/mock/scene.json'), 'utf8'), /retrieve/);
+  assert.equal((await readFile(path.join(leaseA.cwd, '.cursor/rules/tracked.mdc'), 'utf8')).trim(), 'from-commit');
+  await writeFile(path.join(repo, '.cursor/rules/tracked.mdc'), 'from-main\n', 'utf8');
+  workspaces.release('task-wt-a');
+  await workspaces.acquire(inRepo('task-wt-a'));
+  assert.equal((await readFile(path.join(leaseA.cwd, '.cursor/rules/tracked.mdc'), 'utf8')).trim(), 'from-main');
+  assert.equal((await execFileAsync('git', ['status', '--porcelain'], { cwd: leaseA.cwd })).stdout.trim(), '');
 
   // Dependencies are read-only in practice and safe to share; the build caches
   // that live among them are not, and two tasks writing one cache is how a task

@@ -45,6 +45,7 @@ import { INLINE_TOKEN_REJECTION, parsePrUrl, resolvePrToken } from '../src/testi
 import { buildReport, createRunId, writeUnifiedReport } from '../src/testing/e2e/report.js';
 import { executeE2eCases } from '../src/testing/e2e/runner.js';
 import { parseCaseYaml, renderSmokeCase, isRealRoute } from '../src/testing/e2e/yaml.js';
+import { LOCAL_E2E_MOCK_DIR, localMockAssetPaths, runLocalMockCommand } from '../src/testing/e2e/localMock.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const aafeBin = path.join(repoRoot, 'bin/aafe.js');
@@ -56,6 +57,34 @@ assert.equal(shouldRouteToUnitChain(unitLayers), true);
 const e2eLayers = planTestLayers(['src/views/UserList.vue', 'src/router/index.js']);
 assert.equal(e2eLayers.primary, 'e2e');
 assert.equal(shouldRouteToUnitChain(e2eLayers), false);
+
+assert.equal(parsePlatformArgs(['--local-mock', '--write']).localMock, true);
+const missingMock = await mkdtemp(path.join(os.tmpdir(), 'aafe-local-mock-cli-'));
+assert.deepEqual(runLocalMockCommand(missingMock), {
+  status: 'skipped',
+  reason: 'local-mock-not-configured',
+  verdict: 'not-run',
+  available: false,
+  mockDir: LOCAL_E2E_MOCK_DIR,
+  scenes: [],
+  runner: null
+});
+const reserved = runLocalMockCommand(missingMock, { write: true });
+assert.equal(reserved.status, 'ready');
+assert.equal(reserved.verdict, 'not-run');
+const sceneIndex = JSON.parse(await readFile(path.join(missingMock, LOCAL_E2E_MOCK_DIR, 'scene.json'), 'utf8'));
+assert.deepEqual(sceneIndex, { scenes: [] });
+const scenesOnly = runLocalMockCommand(missingMock, { run: true });
+assert.equal(scenesOnly.status, 'skipped');
+assert.equal(scenesOnly.reason, 'local-mock-runner-missing');
+assert.equal(scenesOnly.verdict, 'not-run');
+await writeFile(path.join(missingMock, 'package.json'), JSON.stringify({
+  scripts: { 'e2e:mock': 'node .docs/architecture-chema/工具/e2e-mock.mjs' }
+}));
+await mkdir(path.join(missingMock, '.docs/architecture-chema/mock'), { recursive: true });
+await mkdir(path.join(missingMock, '.docs/architecture-chema/工具'), { recursive: true });
+assert.deepEqual(localMockAssetPaths(missingMock), [path.join('.docs', 'architecture-chema')]);
+await rm(missingMock, { recursive: true, force: true });
 
 assert.equal(sanitizeBaseUrl('http://localhost:8080'), null);
 assert.equal(sanitizeBaseUrl('https://example.test'), 'https://example.test');
