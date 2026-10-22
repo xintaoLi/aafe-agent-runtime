@@ -165,6 +165,8 @@ export async function handleWeComMessage(frame, {
     const reminderText = String(frame?.body?.text?.content ?? '').replace(/^\s*(?:@[\p{L}\p{N}_.-]+\s+)+/u, '').trim();
     parsed = continueReminderDraft(draftWaiting.draft, reminderText, Date.now());
   }
+  // A group reminder is a bot command. It must not open a repository task,
+  // branch check, or project workspace such as BKLog.
   if (isReminderCommand(parsed)) {
     const outcome = await applyReminderCommand(parsed, { store: reminders, source, now: Date.now() });
     if (outcome.pending) pending?.set(sessionKey, outcome.pending);

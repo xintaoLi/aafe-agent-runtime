@@ -19,7 +19,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export const REMINDER_TIME_ZONE = 'Asia/Shanghai';
@@ -46,7 +46,7 @@ export function parseReminderRequest(raw, now = Date.now()) {
   const inline = parseInline(body, now);
   if (inline) return inline;
   if (/^时间\s*[:：]/m.test(body) && /提醒|定时|通知/.test(body)) return parseStructured(body, now);
-  return null;
+  return parseLooseReminder(body, now);
 }
 
 export function continueReminderDraft(draft = {}, text = '', now = Date.now()) {
@@ -108,6 +108,7 @@ export function renderReminder(item, now = Date.now()) {
 export function createReminderStore({ file = null, now = () => Date.now() } = {}) {
   let items = [];
   let writes = Promise.resolve();
+  let seenMtime = 0;
   const loaded = file ? readFile(file, 'utf8').then((raw) => {
     const parsed = JSON.parse(raw);
     items = Array.isArray(parsed?.items) ? parsed.items : [];
@@ -126,6 +127,29 @@ export function createReminderStore({ file = null, now = () => Date.now() } = {}
 
   return {
     ready: () => loaded,
+    async reload() {
+      if (!file) return false;
+      let fileStat;
+      try { fileStat = await stat(file); } catch { return false; }
+      if (fileStat.mtimeMs === seenMtime) return false;
+      seenMtime = fileStat.mtimeMs;
+      let parsed;
+      try { parsed = JSON.parse(await readFile(file, 'utf8')); } catch { return false; }
+      const disk = Array.isArray(parsed?.items) ? parsed.items : [];
+      const known = new Map(items.map((item) => [item.id, item]));
+      for (const item of disk) {
+        if (!item?.id || !item.schedule || !Number.isFinite(item.nextAt)) continue;
+        const local = known.get(item.id);
+        if (!local) {
+          const copy = { ...item };
+          items.push(copy);
+          known.set(copy.id, copy);
+          continue;
+        }
+        if (item.status === 'cancelled' && local.status === 'active') local.status = 'cancelled';
+      }
+      return true;
+    },
     list(chatid) {
       return items
         .filter((item) => item.status === 'active' && item.chatid === chatid)
@@ -196,6 +220,7 @@ export function createReminderScheduler({
     if (ticking) return;
     ticking = true;
     try {
+      await store.reload?.();
       for (const item of store.due(now())) {
         const late = now() - item.nextAt > lateMs;
         if (!late) {
@@ -249,6 +274,43 @@ export async function applyReminderCommand(command, { store, source, now = Date.
   }
   const item = await store.create({ draft: command.draft, source, now });
   return { reply: reminderCreatedReply(item), reminder: item, pending: null, clearPending: true };
+}
+
+function parseLooseReminder(body, now) {
+  if (!/(提醒|定时)/.test(body)) return null;
+  if (/(实现|开发|修复|改代码|排查|缺陷|\bbug\b|分支|前端|仓库)/i.test(body)) return null;
+  const week = body.match(/每?个?星期([日天一二三四五六])|每?周([日天一二三四五六])/);
+  const day = week?.[1] || week?.[2];
+  const clockMatch = body.match(/(上午|下午|晚上|中午|凌晨)?\s*(\d{1,2})\s*(?:[:：](\d{2})|点半|点)/);
+  if (!day || !clockMatch) return null;
+  let hour = Number(clockMatch[2]);
+  const minute = clockMatch[3] !== undefined ? Number(clockMatch[3]) : body.includes('点半') ? 30 : 0;
+  const part = clockMatch[1] ?? '';
+  if ((part === '下午' || part === '晚上') && hour < 12) hour += 12;
+  if (part === '中午' && hour < 11) hour += 12;
+  if (part === '上午' && hour === 12) hour = 0;
+  if (hour > 23 || minute > 59) return null;
+  const schedule = parseSchedule(`每周${day} ${pad(hour)}:${pad(minute)}`, now);
+  if (!schedule || schedule.error) return schedule?.error ? { type: 'reminder-error', message: schedule.error } : null;
+  const url = body.match(/https?:\/\/\S+/)?.[0] ?? '';
+  let text = body
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/每?个?星期[日天一二三四五六]|每?周[日天一二三四五六]/g, ' ')
+    .replace(/(?:上午|下午|晚上|中午|凌晨)?\s*\d{1,2}\s*(?:[:：]\d{2}|点半|点)/g, ' ')
+    .replace(/提醒(?:大家|所有人|本群|一下)?/g, ' ')
+    .replace(/定时|请|帮我|通知/g, ' ')
+    .replace(/[：:]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (/周报/.test(body)) text = text.includes('周报') && text !== '填写周报' ? text : '请填写本周周报';
+  const content = [text, url].filter(Boolean).join('\n');
+  const draft = compact({
+    schedule,
+    title: /周报/.test(body) ? '填写周报' : undefined,
+    content
+  });
+  if (!draft.content) return { type: 'reminder-draft', draft };
+  return { type: 'reminder-create', draft };
 }
 
 function parseInline(body, now) {

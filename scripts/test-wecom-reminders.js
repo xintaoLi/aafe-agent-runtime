@@ -19,7 +19,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -171,6 +171,44 @@ const cancelled = await handleWeComMessage(frame(`取消提醒 ${filled.action.r
 });
 assert.match(cancelled.reply, /已取消/);
 assert.equal(store.list('wr-group').some((item) => item.id === filled.action.reminder.id), false);
+
+const weekly = parseReminderRequest('每周五上午10点提醒填写周报\nhttps://team-page.bkapps.woa.com/pmc/weekly/new', now);
+assert.equal(weekly.type, 'reminder-create');
+assert.equal(weekly.draft.title, '填写周报');
+assert.match(weekly.draft.content, /请填写本周周报/);
+assert.match(weekly.draft.content, /team-page\.bkapps\.woa\.com/);
+assert.equal(formatZoned(nextFire(weekly.draft.schedule, now - 1)), '2026-10-23 10:00');
+assert.equal(parseReminderRequest('提醒我修复登录 bug', now), null);
+assert.equal(parseWeComCommand('做：增加定时发布').type, 'create');
+const weeklyHandled = await handleWeComMessage(frame('@机器人 每周五上午10点提醒填写周报 https://team-page.bkapps.woa.com/pmc/weekly/new', 'weekly-report'), {
+  reminders: store,
+  pending,
+  config: { workflow: { routing: 'agent' }, repository: 'bklog' },
+  manager: { async create() { throw new Error('must not open a repository task'); } },
+  replyAck: async (_frame, content) => { replies.push(content); return 'stream-weekly'; },
+  logger: { event() {}, error() {} }
+});
+assert.equal(weeklyHandled.action.type, 'reminder-create');
+assert.match(weeklyHandled.reply, /每周五 10:00/);
+assert.match(weeklyHandled.reply, /2026-10-23 10:00/);
+const saved = JSON.parse(await readFile(file, 'utf8'));
+saved.items.push({
+  id: 'Rexternal',
+  chatid: 'wr-group',
+  chatType: 2,
+  userId: 'alice',
+  title: '填写周报',
+  template: '**{{title}}**\n{{content}}',
+  content: '请填写本周周报',
+  schedule: weekly.draft.schedule,
+  nextAt: nextFire(weekly.draft.schedule, now - 1),
+  status: 'active',
+  createdAt: now,
+  lastFiredAt: null
+});
+await writeFile(file, JSON.stringify(saved));
+await store.reload();
+assert.equal(store.list('wr-group').some((item) => item.id === 'Rexternal'), true);
 
 await rm(dir, { recursive: true, force: true });
 console.log('wecom reminder tests passed');
