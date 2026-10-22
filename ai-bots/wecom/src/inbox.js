@@ -63,7 +63,7 @@ export function createMessageInbox({ file = null, limit = 2048 } = {}) {
       // A slow classification must not delay a user's stop/status request.
       const immediate = cardAction
         ? ['cancel', 'status', 'process'].includes(cardAction)
-        : Boolean(frame?.body?.text?.content) && ['cancel', 'implicit-cancel', 'status', 'implicit-status', 'list', 'help'].includes(command.type);
+        : Boolean(frame?.body?.text?.content) && ['cancel', 'implicit-cancel', 'status', 'implicit-status', 'list', 'help', 'reminder-list', 'reminder-cancel'].includes(command.type);
       const previous = immediate ? Promise.resolve() : sessions.get(sessionKey) ?? Promise.resolve();
       const run = previous.catch(() => {}).then(work).then(async (result) => {
         if (key && !result?.error) {

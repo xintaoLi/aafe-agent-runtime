@@ -18,6 +18,8 @@
  * IN THE SOFTWARE.
  */
 
+import { parseReminderRequest } from './reminders.js';
+
 const TASK_ID = '(?:task-[A-Za-z0-9._-]+|[Tt][A-Za-z0-9._-]{1,127})';
 const PREFIX = /^(?:@?AAFE[:：]?\s+)/i;
 
@@ -31,6 +33,9 @@ export function stripMentions(text) {
 }
 
 export function parseWeComCommand(raw) {
+  const mentioned = String(raw ?? '').replace(/^\s*(?:@[\p{L}\p{N}_.-]+\s+)+/u, '').replace(PREFIX, '').trim();
+  const reminder = parseReminderRequest(mentioned);
+  if (reminder) return reminder;
   const stripped = stripMentions(raw);
   const body = stripped.replace(PREFIX, '').trim();
   if (!body) return { type: 'help' };

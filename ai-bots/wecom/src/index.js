@@ -33,6 +33,7 @@ import { HELP_TEXT, WELCOME_TEXT } from './help.js';
 import { attachWeComNotifier } from './notify.js';
 import { createModelRouter, validateModelRules } from './models.js';
 import { createPendingStore } from './pending.js';
+import { createReminderScheduler, createReminderStore } from './reminders.js';
 import { createWeComProgressHub } from './progress.js';
 import { sessionKeyFromSource, sourceFromFrame } from './session.js';
 import { createChatResponder } from './chat.js';
@@ -143,6 +144,22 @@ export async function startWeComBot(options = {}) {
   const inbox = options.inbox ?? createMessageInbox({ file: config.root ? path.join(config.root, '.aafe', 'wecom', 'inbox.json') : null });
   await inbox.ready?.();
   const pending = options.pending ?? createPendingStore();
+  const reminders = options.reminders === false
+    ? null
+    : (options.reminders ?? createReminderStore({
+      file: config.root ? path.join(config.root, '.aafe', 'wecom', 'reminders.json') : null
+    }));
+  await reminders?.ready?.();
+  const reminderScheduler = reminders ? createReminderScheduler({
+    store: reminders,
+    send: async (item, content) => gateway.sendMessage(item.chatid, {
+      msgtype: 'markdown',
+      markdown: { content },
+      chat_type: item.chatType
+    }),
+    logger
+  }) : null;
+  reminderScheduler?.start();
   const inboundContext = options.inboundContext ?? createInboundContextBuffer();
   const workspaces = options.workspaces ?? createWorkspaceStore(config, {
     persistCurrent: (id) => persistCurrentWorkspace(config.localConfigPath, id),
@@ -235,7 +252,7 @@ export async function startWeComBot(options = {}) {
     }
     const effectiveFrame = context ? mergeInboundContext(frame, context) : frame;
     return handleWeComMessage(effectiveFrame, {
-      manager, replyAck, replyProgress, progress, pending, workspaces, config, dedup,
+      manager, replyAck, replyProgress, progress, pending, reminders, workspaces, config, dedup,
       understanding, chat, models, logger, projectOnboarding,
       metricStore,
       downloadFile: (url, aeskey) => gateway.downloadFile(url, aeskey)
@@ -308,6 +325,7 @@ export async function startWeComBot(options = {}) {
     shuttingDown = true;
     logger.info?.(`wecom-bot shutdown:${reason}`);
     logger.event?.('bot.shutdown', { reason });
+    try { reminderScheduler?.stop(); } catch { /* ignore */ }
     try { await progress.close?.(); } catch { /* ignore */ }
     try { await logger.flush?.(); } catch { /* ignore */ }
     try { gateway.disconnect(); } catch { /* ignore */ }

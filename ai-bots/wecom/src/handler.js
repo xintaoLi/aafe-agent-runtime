@@ -42,6 +42,7 @@ import { extractWorkspaceTargets, formatWorkspaceList } from './workspace.js';
 import { createCodexTaskRouter } from './codexRouter.js';
 import { createCursorCliTaskRouter } from './cursorCliRouter.js';
 import { stripMentions } from './commands.js';
+import { applyReminderCommand, continueReminderDraft, isReminderCommand } from './reminders.js';
 
 export const UNDERSTANDING_TEXT = '正在理解分析中…';
 export const REUSE_ANALYSIS_TEXT = '这是对上一轮结论的后续指令。请直接复用已有分析与上下文执行，不要重新从零分析，除非结论已过时或本次明确要求重做。';
@@ -59,7 +60,12 @@ const CONTROL_TYPES = new Set([
   'status',
   'implicit-status',
   'workspace-list',
-  'workspace-pick'
+  'workspace-pick',
+  'reminder-list',
+  'reminder-cancel',
+  'reminder-create',
+  'reminder-draft',
+  'reminder-error'
 ]);
 const TERMINAL_TASK = new Set(['completed', 'failed', 'cancelled', 'blocked', 'waiting_user', 'waiting_approval']);
 
@@ -80,6 +86,7 @@ export async function handleWeComMessage(frame, {
   metricStore = null,
   projectOnboarding = null,
   downloadFile = null,
+  reminders = null,
   random = Math.random,
   intentAckGraceMs = INTENT_ACK_GRACE_MS,
   logger = console
@@ -102,7 +109,7 @@ export async function handleWeComMessage(frame, {
   });
 
   const stream = createReplyStream({ frame, replyAck, replyProgress, logger });
-  const parsed = analyzeWeComIntent(frame?.body?.text?.content);
+  let parsed = analyzeWeComIntent(frame?.body?.text?.content);
   const requestText = stripMentions(frame?.body?.text?.content ?? '').trim();
   if (quote.unavailable && !hasStandaloneAnalysisContext(requestText)) {
     const reply = [
@@ -147,6 +154,32 @@ export async function handleWeComMessage(frame, {
       return { skipped: false, reason: 'quoted-media-download-failed', reply, error };
     }
   }
+  const draftWaiting = pending?.get(sessionKey);
+  if (draftWaiting?.type === 'reminder-draft' && ['implicit-cancel', 'cancel'].includes(parsed.type)) {
+    pending?.clear(sessionKey);
+    const reply = '已取消这次定时提醒设置。';
+    await stream.push(reply, { finish: true });
+    return { skipped: false, action: { type: 'reminder-draft-cancelled' }, reply };
+  }
+  if (draftWaiting?.type === 'reminder-draft' && !['reminder-list', 'reminder-cancel', 'help'].includes(parsed.type)) {
+    const reminderText = String(frame?.body?.text?.content ?? '').replace(/^\s*(?:@[\p{L}\p{N}_.-]+\s+)+/u, '').trim();
+    parsed = continueReminderDraft(draftWaiting.draft, reminderText, Date.now());
+  }
+  if (isReminderCommand(parsed)) {
+    const outcome = await applyReminderCommand(parsed, { store: reminders, source, now: Date.now() });
+    if (outcome.pending) pending?.set(sessionKey, outcome.pending);
+    else if (outcome.clearPending) pending?.clear(sessionKey);
+    await stream.push(outcome.reply, { finish: true });
+    logger.event?.('message.out', {
+      msgid,
+      conversationId: source.conversationId,
+      command: parsed.type,
+      action: parsed.type,
+      taskId: null
+    });
+    return { skipped: false, command: parsed, action: { type: parsed.type, reminder: outcome.reminder ?? null }, reply: outcome.reply };
+  }
+
   const agentDirect = config?.workflow?.routing === 'agent';
   // Open the WeCom stream before workspace refresh, onboarding checks or any
   // model/Agent routing. This is the transport ACK users are waiting for; the
