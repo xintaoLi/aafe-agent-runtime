@@ -418,11 +418,11 @@ assert.equal(fromDotEnv.apiKey, 'crsr_dotenv');
 
 const launchdEnv = ensureWeComServiceEnv({ PATH: '/usr/bin:/bin' }, {
   home: '/Users/example',
-  execPath: '/Users/example/.nvm/versions/node/v24.21.0/bin/node'
+  execPath: '/Users/example/.nvm/versions/node/v26.12.1/bin/node'
 });
 assert.equal(launchdEnv.HOME, '/Users/example');
 assert.equal(launchdEnv.SHELL, '/bin/zsh');
-assert.equal(launchdEnv.PATH.split(path.delimiter).includes('/Users/example/.nvm/versions/node/v24.21.0/bin'), true);
+assert.equal(launchdEnv.PATH.split(path.delimiter).includes('/Users/example/.nvm/versions/node/v26.12.1/bin'), true);
 assert.equal(launchdEnv.PATH.split(path.delimiter).includes('/opt/homebrew/bin'), true);
 assert.equal(launchdEnv.PATH.split(path.delimiter).includes('/usr/bin'), true);
 assert.deepEqual(fromDotEnv.workflow, { mode: 'auto', routing: 'agent', intentConfidence: 0.7 });

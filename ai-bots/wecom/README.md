@@ -65,7 +65,7 @@ Codex 协调使用相同的 Codex 配置，在临时目录执行只读、无 MCP
 
 ## 公共接入与启动
 
-运行环境统一使用 Node.js 24 LTS，当前基线为 `24.21.0`；Node 18/20 已结束官方支持，不再作为 Bot 运行环境。进入项目后可执行 `nvm use`（读取仓库根目录 `.nvmrc`），再安装依赖。
+运行环境统一使用 Node.js 26，当前基线为 `26.12.1`。进入项目后可执行 `nvm use`（读取仓库根目录 `.nvmrc`），再安装依赖。
 
 在 `ai-bots/wecom` 下安装依赖和 Chromium，复制 `wecom.local.json.example` 为 `wecom.local.json`，然后运行 `npm start`。
 

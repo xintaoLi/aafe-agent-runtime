@@ -1,6 +1,6 @@
 {
   "name": "@aafe/agent-runtime",
-  "version": "0.2.30",
+  "version": "0.2.31",
   "description": "Universal Frontend Architecture Runtime for architecture-aware AI coding agents.",
   "type": "module",
   "bin": {
@@ -80,7 +80,7 @@
   ],
   "license": "MIT",
   "engines": {
-    "node": ">=24.21.0 <25"
+    "node": ">=26.12.1 <27"
   },
   "dependencies": {
     "@babel/parser": "^7.29.8",
