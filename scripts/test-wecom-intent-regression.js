@@ -21,11 +21,12 @@
 import assert from 'node:assert/strict';
 import { parseWeComCommand, stripMentions } from '../ai-bots/wecom/src/commands.js';
 import { createIntentAnalyzer } from '../ai-bots/wecom/src/understand.js';
-import { handleWeComMessage } from '../ai-bots/wecom/src/handler.js';
+import { handleWeComMessage, STAY_ON_TASK_TEXT } from '../ai-bots/wecom/src/handler.js';
 import { createPendingStore } from '../ai-bots/wecom/src/pending.js';
 import { createWorkspaceStore } from '../ai-bots/wecom/src/workspace.js';
 import { sessionKeyFromSource, sourceFromFrame } from '../ai-bots/wecom/src/session.js';
 import { createCodexTaskRouter } from '../ai-bots/wecom/src/codexRouter.js';
+import { analyzeWeComIntent } from '../ai-bots/wecom/src/intent.js';
 
 // The user's three messages, as seen in the incident (never execute this PR).
 const request = 'https://github.com/TencentBlueKing/bk-monitor/pull/12303\n\n分析这个PR，处理冲突，移除package.json 中\n"@biomejs/biome": "^2.1.4",\n"@blueking/bkui-lint": "0.0.3",\n其他冲突大部分是格式冲突';
@@ -48,8 +49,9 @@ function fixture({ configured = true, analyzer, routing = 'legacy', agentRouter 
   const understanding = analyzer ?? createIntentAnalyzer({ settings: {}, env: {},
     fetchImpl: () => { throw new Error('unexpected model call'); },
     importSdk: () => { throw new Error('must not call Cursor under Codex'); } });
-  const send = (text, user = 'intent-test') => handleWeComMessage({ body: { ...frame.body,
-    from: { userid: user }, msgid: 'incident-' + ++sequence, text: { content: text } } },
+  const send = (text, user = 'intent-test', extra = {}) => handleWeComMessage({ body: { ...frame.body,
+    from: { userid: user }, msgid: 'incident-' + ++sequence, text: { content: text },
+    ...(extra.quote ? { quote: extra.quote } : {}) } },
     { manager, pending, config, workspaces: createWorkspaceStore(config), understanding, agentRouter,
       replyAck: async (_frame, text) => { replies.push(text); return 'stream-fixture'; },
       replyProgress: async () => {}, logger: { event() {}, error() {} } });
@@ -154,7 +156,10 @@ assert.equal(ambiguousRepo.tasks.length, 0);
 // Agent-led routing must never invoke the local classifier, regardless of
 // confidence, keywords or whether the message supplies a URL vs a config file.
 const forbiddenAnalyzer = { analyze() { throw new Error('local classifier must not run'); } };
-const agent = fixture({ routing: 'agent', analyzer: forbiddenAnalyzer });
+const agent = fixture({ routing: 'agent', analyzer: forbiddenAnalyzer,
+  agentRouter: async (input) => input.tasks.length === 1
+    ? { action: 'continue', taskId: input.tasks[0].id, continuation: 'last' }
+    : { action: 'ask', question: '你要继续测试还是另一个任务？' } });
 assert.equal((await agent.send('这个事情怎么处理比较合适')).action.type, 'created');
 assert.equal(agent.tasks[0].context.intent.source, 'agent-direct');
 const agentId = agent.tasks[0].id;
@@ -171,6 +176,41 @@ assert.ok(agent.continued.at(-1).message.includes('仅分析原因，不修改�
 assert.equal((await agent.send('好的')).action.type, 'continue');
 assert.equal(agent.tasks.length, 1);
 assert.equal((await agent.send('状态')).action.type, 'status');
+assert.equal(analyzeWeComIntent('按照TAPD内的规划，继续执行下一步计划').prefer, 'work');
+assert.equal(analyzeWeComIntent('使用这个配置继续测试').prefer, 'work');
+const planCalls = [];
+const plan = fixture({ routing: 'agent', analyzer: forbiddenAnalyzer,
+  agentRouter: async (input) => {
+    planCalls.push(input);
+    if (/登录页/.test(input.text)) return { action: 'create' };
+    return { action: 'continue', taskId: input.latestTaskId, continuation: 'last' };
+  } });
+assert.equal((await plan.send('做：迁移 AINative 第一期')).action.type, 'created');
+const planId = plan.tasks[0].id;
+plan.tasks[0].status = 'completed';
+plan.tasks[0].updatedAt = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+plan.tasks[0].taskBranch = 'feat/ainative/#123';
+const quotedBefore = planCalls.length;
+const quoted = await plan.send('执行下一步', 'intent-test', {
+  quote: { msgtype: 'text', text: { content: `对话 ID：\`${planId}\`` } }
+});
+assert.equal(quoted.action.type, 'continue');
+assert.equal(quoted.action.task.id, planId);
+assert.equal(planCalls.length, quotedBefore);
+const planNext = await plan.send('按照TAPD内的规划，继续执行下一步计划');
+assert.equal(planNext.action.type, 'continue');
+assert.equal(planNext.action.via, 'llm-intent');
+assert.equal(planNext.action.task.id, planId);
+assert.equal(planCalls.at(-1).latestTaskId, planId);
+assert.equal(plan.tasks.length, 1);
+assert.equal(plan.tasks[0].taskBranch, 'feat/ainative/#123');
+assert.equal(plan.continued.at(-1).message.includes(STAY_ON_TASK_TEXT), true);
+const otherWording = await plan.send('往下把剩下的模块做完');
+assert.equal(otherWording.action.task.id, planId);
+assert.equal(plan.tasks.length, 1);
+const fresh = await plan.send('另外做一个登录页');
+assert.equal(fresh.action.type, 'created');
+assert.equal(plan.tasks.length, 2);
 assert.equal((await agent.send('做：另一个独立任务')).action.type, 'created');
 const count = agent.continued.length;
 const ambiguous = await agent.send('使用这个配置继续测试');
@@ -201,7 +241,7 @@ const linked = await multi.send('https://tapd.woa.com/tapd_fe/10158081/story/det
 assert.equal(decisions.length, 1);
 assert.equal(decisions[0].tasks.length, 2);
 assert.equal(linked.action.type, 'continue');
-assert.equal(linked.action.via, 'codex-coordinator');
+assert.equal(linked.action.via, 'llm-intent');
 assert.equal(multi.tasks.length, 2);
 assert.doesNotMatch(linked.reply, /请带上显式|有多个未结束任务/);
 const rejected = fixture({ routing: 'agent', agentRouter: async () => ({ action: 'continue', taskId: 'foreign-or-invented' }) });

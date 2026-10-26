@@ -46,6 +46,7 @@ import { applyReminderCommand, continueReminderDraft, isReminderCommand } from '
 
 export const UNDERSTANDING_TEXT = '正在理解分析中…';
 export const REUSE_ANALYSIS_TEXT = '这是对上一轮结论的后续指令。请直接复用已有分析与上下文执行，不要重新从零分析，除非结论已过时或本次明确要求重做。';
+export const STAY_ON_TASK_TEXT = '这是同一对话的下一步，不是新任务。请沿用当前任务已有的会话、工作区和分支继续执行。不要新开对话或任务，不要因为该分支已在当前工作树中而另建或另切分支。';
 const INTENT_ACK_GRACE_MS = 150;
 const PENDING = Symbol('intent-pending');
 
@@ -404,6 +405,7 @@ export async function handleWeComMessage(frame, {
   if (action.type === 'continue') {
     const followUp = [
       TERMINAL_TASK.has(action.task?.status) ? REUSE_ANALYSIS_TEXT : null,
+      action.continuation === 'last' ? STAY_ON_TASK_TEXT : null,
       quote.present && quote.text ? `用户引用了此前消息：\n“${quote.text}”\n请针对这条内容处理本次反馈。` : null,
       action.message,
       formatAttachmentNote(attachments)

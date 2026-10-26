@@ -956,7 +956,7 @@ export function composeExecutionPrompt({
     && task?.cursor?.transport === 'cli' && task?.cursor?.agentId;
   if (cursorResume) return `${followUp}\n${workspaceSection}`;
   let prompt = task?.provider === 'codex' && followUp
-    ? (task.codex?.agentId ? `${followUp}\n${workspaceSection}` : fullPrompt)
+    ? (task.codex?.agentId ? `${followUp}\n${workspaceSection}` : `${fullPrompt}\n\n${followUp}`)
     : followUp ? workflowPrefix + followUp : fullPrompt;
   prompt += e2eInstructions;
   prompt += interactionInstructions;

@@ -110,6 +110,7 @@ export async function resolveWeComAction(command, context, manager) {
       // Carried through the re-wrap, or the evidence that bound the message is
       // gone by the time anything logs it.
       confidence: command.confidence ?? null,
+      continuation: command.continuation ?? null,
       actorRole: command.actorRole ?? (ownedBy(task, source) ? 'owner' : 'participant'),
       ownerId: command.ownerId ?? task.source?.userId ?? null
     };
@@ -384,24 +385,6 @@ async function routeFreeform(command, anchor, tasks = [], source = {}, context =
   const intent = command.intent ?? null;
   const prefer = intentPreference(intent) ?? command.prefer ?? 'work';
   const text = command.text;
-  if (intent?.source === 'agent-direct' && ['multiple', 'ambiguous', 'stale'].includes(anchor.kind)) {
-    const owned = tasks.filter((task) => ownedBy(task, source));
-    try {
-      if (!context.agentRouter) throw new Error('codex-route-unavailable');
-      const decision = await context.agentRouter({ text, tasks: owned, quote: context.quote });
-      if (decision.action === 'create') return { type: 'create', requirement: text, intent };
-      if (decision.action === 'ask' && typeof decision.question === 'string' && decision.question.trim()) {
-        return { type: 'error', agentRouteQuestion: true, message: decision.question };
-      }
-      const selected = owned.find((task) => task.id === decision.taskId);
-      const latest = selected && await requireTask(context.manager, selected.id);
-      if (decision.action !== 'continue' || !latest || !ownedBy(latest, source) || !canControlTask(latest, source)) throw new Error('codex-route-invalid-target');
-      return { type: 'continue', taskId: selected.id, message: text,
-        actorRole: 'owner', anchor: 'agent', via: 'codex-coordinator' };
-    } catch {
-      return { type: 'error', message: '会话协调暂时未能完成，本次未执行任何任务。请稍后重试。' };
-    }
-  }
   if (anchor.kind === 'missing') {
     return { type: 'error', message: `找不到任务 ${anchor.taskId}` };
   }
@@ -412,6 +395,24 @@ async function routeFreeform(command, anchor, tasks = [], source = {}, context =
   // heuristic. Starting separate work while pointing at an old task is what
   // `做：<需求>` is for.
   if (isExplicitAnchor(anchor)) return continueAnchor(anchor, text);
+  if (intent?.source === 'agent-direct') {
+    const owned = tasks.filter((task) => ownedBy(task, source) && task.status !== 'cancelled');
+    if (context.agentRouter && owned.length) {
+      try {
+        const decision = await context.agentRouter({
+          text,
+          tasks: owned,
+          quote: context.quote,
+          latestTaskId: owned[0].id
+        });
+        return await applyLlmRoute(decision, {
+          text, intent, owned, source, quote: context.quote, manager: context.manager
+        });
+      } catch {
+        return { type: 'error', message: '会话协调暂时未能完成，本次未执行任何任务。请稍后重试。' };
+      }
+    }
+  }
   if (intent?.source === 'agent-direct') {
     // Only identity, explicit references and session scope are decided here.
     // Whether this is analysis, implementation or clarification is Codex's job.
@@ -535,6 +536,31 @@ function followUp(anchor, tasks = [], message, source = {}, intent = null) {
   // needs the speaker to point at it.
   if (anchor.foreignActive?.length) return needAnchor(anchor.foreignActive, source);
   return noFollowUpTarget(tasks, source);
+}
+
+async function applyLlmRoute(decision, { text, intent, owned, source, quote, manager }) {
+  if (decision?.action === 'create') return { type: 'create', requirement: text, intent };
+  if (decision?.action === 'ask' && typeof decision.question === 'string' && decision.question.trim()) {
+    return { type: 'error', agentRouteQuestion: true, message: decision.question };
+  }
+  const selected = owned.find((task) => task.id === decision?.taskId);
+  const latest = selected && await requireTask(manager, selected.id);
+  if (decision?.action !== 'continue' || !latest || !ownedBy(latest, source) || !canControlTask(latest, source)) {
+    throw new Error('llm-route-invalid-target');
+  }
+  const continuation = ['last', 'quoted', 'other'].includes(decision.continuation)
+    ? decision.continuation
+    : (!quote?.present && selected.id === owned[0]?.id ? 'last' : 'other');
+  return {
+    type: 'continue',
+    taskId: selected.id,
+    message: text,
+    actorRole: 'owner',
+    anchor: 'agent',
+    via: 'llm-intent',
+    continuation,
+    ownerId: latest.source?.userId ?? null
+  };
 }
 
 function continueAnchor(anchor, message) {
