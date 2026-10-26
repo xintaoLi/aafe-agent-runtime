@@ -19,14 +19,68 @@
  */
 
 /**
- * Routing rules for a task message. A quoted conversation is settled by the
- * caller before this prompt runs; everything else is an LLM decision, and only
- * after that decision does the bot load the chosen task and execute.
+ * Routing rules carried inside the intent prompt. A quoted conversation can
+ * already name its task; the model still writes the plan for that message.
  */
 export const TASK_INTENT_RULES = [
-  'First decide whether this message continues an existing task. Do not implement it and do not load a repository.',
+  'Do not implement the message and do not load a repository. This turn is only the plan.',
   '1. Quoted conversation: if the user quoted one conversation, or the quote/text names one task id, action=continue on that exact id and continuation="quoted". This case is unambiguous.',
   '2. Continue, however it is phrased: if the message means proceed, take the next step, or carry out the existing plan, action=continue on latestTaskId when that is the task just finished. continuation="last". Do not open a new task.',
   '3. Other descriptions: continue only when the text clearly extends one candidate; otherwise action=create. Ask only when two candidates are equally plausible.',
   'Multiple blocked tasks do NOT automatically require asking for an ID.'
 ].join('\n');
+
+/**
+ * The user message is the body of one prompt. The model returns a short plan
+ * before any task implementation starts.
+ */
+export function buildTaskIntentPrompt({
+  message,
+  quote = null,
+  tasks = [],
+  latestTaskId = null,
+  boundTaskId = null
+} = {}, { outcome = 'cursor' } = {}) {
+  const lines = [
+    '下面是用户刚发来的消息。请只根据这段消息做意图分析，并给出简化计划。不要执行，不要改文件，不要调用工具。',
+    TASK_INTENT_RULES,
+    boundTaskId
+      ? `这条消息已经引用并绑定任务 ${boundTaskId}。action 必须是 continue，taskId 必须是这个 id，continuation 必须是 quoted。`
+      : null,
+    '只输出一个 JSON 对象，字段为：',
+    '{"action":"continue"|"create"|"ask","taskId":string|null,"question":string|null,"continuation":"last"|"quoted"|"other"|null,"intent":"一句话意图","steps":["实现步骤"],"cautions":["注意事项"]}',
+    'intent 是意图分析。steps 是按顺序执行的实现步骤，最多 6 条。cautions 是注意事项，最多 4 条。ask 时 question 必填。',
+    outcome === 'codex'
+      ? 'Return the standard outcome JSON with status=completed, nonempty evidence, remainingSteps=[], delivery=[]. Its summary MUST be that JSON object. Continue must select an exact supplied ID.'
+      : 'Reply with that JSON object only. Continue must select an exact supplied ID.',
+    '用户消息：',
+    String(message ?? ''),
+    '上下文：',
+    JSON.stringify({
+      latestTaskId,
+      boundTaskId,
+      quote: quote?.text ? String(quote.text).slice(0, 2000) : null,
+      tasks
+    })
+  ];
+  return lines.filter(Boolean).join('\n\n');
+}
+
+function planLines(value, limit) {
+  const list = Array.isArray(value) ? value : (value ? [value] : []);
+  return list.map((item) => String(item ?? '').trim()).filter(Boolean).slice(0, limit);
+}
+
+/** Text the implementation turn follows. Empty when the model gave no plan. */
+export function renderIntentPlan(decision = {}) {
+  const intent = String(decision.intent ?? '').trim();
+  const steps = planLines(decision.steps, 6);
+  const cautions = planLines(decision.cautions, 4);
+  if (!intent && !steps.length && !cautions.length) return '';
+  return [
+    '简化计划（按此执行，不要另起分析）：',
+    intent ? `意图：${intent}` : null,
+    steps.length ? `实现步骤：\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}` : null,
+    cautions.length ? `注意事项：\n${cautions.map((item) => `- ${item}`).join('\n')}` : null
+  ].filter(Boolean).join('\n');
+}

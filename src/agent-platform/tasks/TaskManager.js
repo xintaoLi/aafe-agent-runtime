@@ -853,6 +853,7 @@ function isolatedContext(context, input) {
     attachments: base.attachments ?? [],
     tapd: base.tapd ?? null,
     intent: base.intent ?? null,
+    intentPlan: base.intentPlan ?? null,
     model: base.model ?? null,
     workspace: base.workspace ?? input.workspace ?? null,
     provider: base.provider ?? input.provider ?? null
@@ -979,6 +980,7 @@ export function buildTaskPrompt(task, context, lease = null, extras = {}) {
     '',
     `Task ID: ${task.id}`,
     `Requirement: ${task.requirement ?? task.goal}`,
+    context.intentPlan ? `Intent plan (implement this; do not replace it with a fresh analysis):\n${context.intentPlan}` : null,
     requested ? `Candidate TAPD branch: ${requested}` : null,
     ...buildWorkspacePromptSection(lease ?? task?.execution),
     ...buildRepoAuthPromptSection(extras.envVars),

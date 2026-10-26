@@ -34,7 +34,11 @@ const repo = '/Users/lixintao/github/bk-monitor/bklog/web';
 const feedback = '目标仓库：' + repo + '，\n根据PR 处理冲突，更新PR';
 const direct = '直接修改：\n' + feedback;
 const frame = { body: { chattype: 'single', from: { userid: 'intent-test' } } };
-function fixture({ configured = true, analyzer, routing = 'legacy', agentRouter = async () => ({ action: 'ask', question: '你要继续测试还是另一个任务？' }) } = {}) {
+function fixture({ configured = true, analyzer, routing = 'legacy', agentRouter = async (input) => (
+  input?.tasks?.length
+    ? { action: 'ask', question: '你要继续测试还是另一个任务？' }
+    : { action: 'create' }
+) } = {}) {
   const tasks = [], started = [], continued = [], pending = createPendingStore(), replies = [];
   const config = { root: '/tmp/aafe-bot', agent: { provider: 'codex' },
     workflow: { mode: 'auto', routing, intentConfidence: 0.7 },
@@ -157,9 +161,11 @@ assert.equal(ambiguousRepo.tasks.length, 0);
 // confidence, keywords or whether the message supplies a URL vs a config file.
 const forbiddenAnalyzer = { analyze() { throw new Error('local classifier must not run'); } };
 const agent = fixture({ routing: 'agent', analyzer: forbiddenAnalyzer,
-  agentRouter: async (input) => input.tasks.length === 1
-    ? { action: 'continue', taskId: input.tasks[0].id, continuation: 'last' }
-    : { action: 'ask', question: '你要继续测试还是另一个任务？' } });
+  agentRouter: async (input) => {
+    if (!input.tasks.length) return { action: 'create', intent: '处理这条消息', steps: ['按消息实现'], cautions: ['先确认仓库'] };
+    if (input.tasks.length === 1) return { action: 'continue', taskId: input.tasks[0].id, continuation: 'last', intent: '继续当前任务', steps: ['沿用当前任务'], cautions: [] };
+    return { action: 'ask', question: '你要继续测试还是另一个任务？' };
+  } });
 assert.equal((await agent.send('这个事情怎么处理比较合适')).action.type, 'created');
 assert.equal(agent.tasks[0].context.intent.source, 'agent-direct');
 const agentId = agent.tasks[0].id;
@@ -182,21 +188,33 @@ const planCalls = [];
 const plan = fixture({ routing: 'agent', analyzer: forbiddenAnalyzer,
   agentRouter: async (input) => {
     planCalls.push(input);
-    if (/登录页/.test(input.text)) return { action: 'create' };
-    return { action: 'continue', taskId: input.latestTaskId, continuation: 'last' };
+    if (/登录页/.test(input.text)) {
+      return { action: 'create', intent: '新做登录页', steps: ['加登录页'], cautions: ['不改当前分支'] };
+    }
+    return {
+      action: 'continue',
+      taskId: input.boundTaskId || input.latestTaskId,
+      continuation: input.boundTaskId ? 'quoted' : 'last',
+      intent: '继续当前迁移',
+      steps: ['沿用当前分支', '做下一步'],
+      cautions: ['不要新开工作区']
+    };
   } });
 assert.equal((await plan.send('做：迁移 AINative 第一期')).action.type, 'created');
 const planId = plan.tasks[0].id;
 plan.tasks[0].status = 'completed';
 plan.tasks[0].updatedAt = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
 plan.tasks[0].taskBranch = 'feat/ainative/#123';
-const quotedBefore = planCalls.length;
 const quoted = await plan.send('执行下一步', 'intent-test', {
   quote: { msgtype: 'text', text: { content: `对话 ID：\`${planId}\`` } }
 });
 assert.equal(quoted.action.type, 'continue');
 assert.equal(quoted.action.task.id, planId);
-assert.equal(planCalls.length, quotedBefore);
+assert.equal(quoted.action.via, 'llm-intent');
+assert.equal(planCalls.at(-1).boundTaskId, planId);
+assert.equal(plan.continued.at(-1).message.includes('意图：继续当前迁移'), true);
+assert.equal(plan.continued.at(-1).message.includes('实现步骤：'), true);
+assert.equal(plan.continued.at(-1).message.includes('注意事项：'), true);
 const planNext = await plan.send('按照TAPD内的规划，继续执行下一步计划');
 assert.equal(planNext.action.type, 'continue');
 assert.equal(planNext.action.via, 'llm-intent');
@@ -211,6 +229,10 @@ assert.equal(plan.tasks.length, 1);
 const fresh = await plan.send('另外做一个登录页');
 assert.equal(fresh.action.type, 'created');
 assert.equal(plan.tasks.length, 2);
+assert.match(plan.tasks.at(-1).requirement, /登录页/);
+assert.match(plan.tasks.at(-1).context.intentPlan, /意图：新做登录页/);
+assert.match(plan.tasks.at(-1).context.intentPlan, /1\. 加登录页/);
+assert.match(plan.tasks.at(-1).context.intentPlan, /不改当前分支/);
 assert.equal((await agent.send('做：另一个独立任务')).action.type, 'created');
 const count = agent.continued.length;
 const ambiguous = await agent.send('使用这个配置继续测试');
@@ -258,6 +280,10 @@ const router = createCodexTaskRouter({ apiKey: 'fixture-secret', mcpServers: { i
     assert.equal(options.codex.delivery.enabled, false);
     assert.ok(!prompt.includes('fixture-secret'));
     assert.match(prompt, /Multiple blocked tasks do NOT automatically/);
+    assert.match(prompt, /实现这个需求/);
+    assert.match(prompt, /实现步骤/);
+    assert.match(prompt, /注意事项/);
+    assert.match(prompt, /用户消息/);
     return { status: 'completed', outcome: { summary: JSON.stringify({ action: 'continue', taskId: 'candidate-1' }) } };
   } }
 });

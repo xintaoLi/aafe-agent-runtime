@@ -405,6 +405,7 @@ export async function handleWeComMessage(frame, {
   if (action.type === 'continue') {
     const followUp = [
       TERMINAL_TASK.has(action.task?.status) ? REUSE_ANALYSIS_TEXT : null,
+      action.plan || null,
       action.continuation === 'last' ? STAY_ON_TASK_TEXT : null,
       quote.present && quote.text ? `用户引用了此前消息：\n“${quote.text}”\n请针对这条内容处理本次反馈。` : null,
       action.message,

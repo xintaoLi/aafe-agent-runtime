@@ -24,6 +24,7 @@ import { parseTapdAssociation } from '../../../src/agent-platform/tasks/tapdPoli
 import { leadingCandidate } from './candidates.js';
 import { isExplicitAnchor, isWarmCompleted, ownedBy, resolveTaskAnchor, WARM_COMPLETED_MS } from './context.js';
 import { isNewWork } from './intent.js';
+import { renderIntentPlan } from './taskIntent.js';
 import { isTerminalStatus } from './session.js';
 import { pickSmalltalkReply } from './smalltalk.js';
 import { fastIntent } from './understand.js';
@@ -43,7 +44,7 @@ export async function resolveWeComAction(command, context, manager) {
   if (command.type === 'error') return command;
 
   if (command.type === 'create') {
-    return createRequirementTask(referencedRequirement(command.requirement, context.quote), context, manager, command.intent, command.provider);
+    return createRequirementTask(referencedRequirement(command.requirement, context.quote), context, manager, command.intent, command.provider, command.plan);
   }
 
   if (command.type === 'need-workspace') {
@@ -111,6 +112,7 @@ export async function resolveWeComAction(command, context, manager) {
       // gone by the time anything logs it.
       confidence: command.confidence ?? null,
       continuation: command.continuation ?? null,
+      plan: command.plan || null,
       actorRole: command.actorRole ?? (ownedBy(task, source) ? 'owner' : 'participant'),
       ownerId: command.ownerId ?? task.source?.userId ?? null
     };
@@ -180,7 +182,7 @@ export async function resolvePendingGateReply(text, source, manager) {
     actorRole: 'owner', anchor: 'pending-gate', via: 'owner-pending-gate' };
 }
 
-async function createRequirementTask(requirement, context, manager, intent = null, providerHint = null) {
+async function createRequirementTask(requirement, context, manager, intent = null, providerHint = null, plan = null) {
   if (!intent) intent = fastIntent(requirement);
   let workspace = resolveCreateWorkspace(context);
   if (!context.workspaceSelected) {
@@ -247,6 +249,7 @@ async function createRequirementTask(requirement, context, manager, intent = nul
       tapd,
       provider,
       ...(intent ? { intent } : {}),
+      ...(plan ? { intentPlan: plan } : {}),
       ...(routed ? { model: routed } : {})
     }
   });
@@ -275,7 +278,7 @@ async function chooseWorkspaceAndCreate(command, context, manager) {
     workspace: selected.workspace,
     workspaceSelected: true,
     requireWorkspace: false
-  }, manager, command.intent ?? null, command.provider);
+  }, manager, command.intent ?? null, command.provider, command.plan);
 }
 
 function resolveChoice(command, context) {
@@ -394,23 +397,45 @@ async function routeFreeform(command, anchor, tasks = [], source = {}, context =
   // Naming or quoting a task is a deliberate act, so it outranks any wording
   // heuristic. Starting separate work while pointing at an old task is what
   // `做：<需求>` is for.
-  if (isExplicitAnchor(anchor)) return continueAnchor(anchor, text);
-  if (intent?.source === 'agent-direct') {
+  if (isExplicitAnchor(anchor) && intent?.source === 'agent-direct' && context.agentRouter) {
     const owned = tasks.filter((task) => ownedBy(task, source) && task.status !== 'cancelled');
-    if (context.agentRouter && owned.length) {
-      try {
-        const decision = await context.agentRouter({
-          text,
-          tasks: owned,
-          quote: context.quote,
-          latestTaskId: owned[0].id
-        });
-        return await applyLlmRoute(decision, {
-          text, intent, owned, source, quote: context.quote, manager: context.manager
-        });
-      } catch {
-        return { type: 'error', message: '会话协调暂时未能完成，本次未执行任何任务。请稍后重试。' };
-      }
+    const subject = owned.some((task) => task.id === anchor.task.id) ? owned : [anchor.task, ...owned];
+    try {
+      const decision = await context.agentRouter({
+        text,
+        tasks: subject,
+        quote: context.quote,
+        latestTaskId: anchor.task.id,
+        boundTaskId: anchor.task.id
+      });
+      return await applyLlmRoute({
+        ...decision,
+        action: 'continue',
+        taskId: anchor.task.id,
+        continuation: 'quoted'
+      }, {
+        text, intent, owned: subject, source, quote: context.quote, manager: context.manager
+      });
+    } catch {
+      return continueAnchor(anchor, text);
+    }
+  }
+  if (isExplicitAnchor(anchor)) return continueAnchor(anchor, text);
+  if (intent?.source === 'agent-direct' && context.agentRouter) {
+    const owned = tasks.filter((task) => ownedBy(task, source) && task.status !== 'cancelled');
+    try {
+      const decision = await context.agentRouter({
+        text,
+        tasks: owned,
+        quote: context.quote,
+        latestTaskId: owned[0]?.id ?? null,
+        boundTaskId: null
+      });
+      return await applyLlmRoute(decision, {
+        text, intent, owned, source, quote: context.quote, manager: context.manager
+      });
+    } catch {
+      return { type: 'error', message: '会话协调暂时未能完成，本次未执行任何任务。请稍后重试。' };
     }
   }
   if (intent?.source === 'agent-direct') {
@@ -539,7 +564,8 @@ function followUp(anchor, tasks = [], message, source = {}, intent = null) {
 }
 
 async function applyLlmRoute(decision, { text, intent, owned, source, quote, manager }) {
-  if (decision?.action === 'create') return { type: 'create', requirement: text, intent };
+  const plan = renderIntentPlan(decision);
+  if (decision?.action === 'create') return { type: 'create', requirement: text, intent, ...(plan ? { plan } : {}) };
   if (decision?.action === 'ask' && typeof decision.question === 'string' && decision.question.trim()) {
     return { type: 'error', agentRouteQuestion: true, message: decision.question };
   }
@@ -559,6 +585,7 @@ async function applyLlmRoute(decision, { text, intent, owned, source, quote, man
     anchor: 'agent',
     via: 'llm-intent',
     continuation,
+    ...(plan ? { plan } : {}),
     ownerId: latest.source?.userId ?? null
   };
 }
