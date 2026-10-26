@@ -182,8 +182,24 @@ assert.ok(agent.continued.at(-1).message.includes('仅分析原因，不修改�
 assert.equal((await agent.send('好的')).action.type, 'continue');
 assert.equal(agent.tasks.length, 1);
 assert.equal((await agent.send('状态')).action.type, 'status');
+assert.deepEqual(parseWeComCommand('继续执行任务：将剩余模块完成迁移，注意 v1 已封板'), {
+  type: 'implicit-continue',
+  message: '将剩余模块完成迁移，注意 v1 已封板'
+});
 assert.equal(analyzeWeComIntent('按照TAPD内的规划，继续执行下一步计划').prefer, 'work');
 assert.equal(analyzeWeComIntent('使用这个配置继续测试').prefer, 'work');
+const broken = fixture({ routing: 'agent', analyzer: forbiddenAnalyzer,
+  agentRouter: async () => { throw new Error('planner-down'); } });
+assert.equal((await broken.send('做：迁移第一期')).action.type, 'created');
+const brokenId = broken.tasks[0].id;
+broken.tasks[0].status = 'completed';
+broken.tasks[0].updatedAt = new Date().toISOString();
+const resumed = await broken.send('继续执行任务：将剩余的管理模块和其他未涉及到的模块完成迁移计划，注意：v1版本已封板，不做任何处理');
+assert.equal(resumed.action.type, 'continue');
+assert.equal(resumed.action.task.id, brokenId);
+assert.equal(broken.tasks.length, 1);
+assert.match(resumed.action.message, /v1版本已封板/);
+assert.doesNotMatch(String(resumed.reply ?? ''), /会话协调暂时未能完成/);
 const planCalls = [];
 const plan = fixture({ routing: 'agent', analyzer: forbiddenAnalyzer,
   agentRouter: async (input) => {

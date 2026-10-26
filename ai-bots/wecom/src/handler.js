@@ -214,7 +214,11 @@ export async function handleWeComMessage(frame, {
   }
   const waiting = pending?.get(sessionKey);
   // These are conversational utterances, not transport-level control commands.
-  if (agentDirect && ['smalltalk', 'ack', 'ambiguous-continue', 'implicit-continue'].includes(parsed.type)) {
+  if (agentDirect && parsed.type === 'implicit-continue') {
+    parsed.text ??= parsed.message ?? frame?.body?.text?.content ?? '';
+    parsed.intent = { kind: 'agent', needsCode: true, source: 'agent-direct' };
+  }
+  if (agentDirect && ['smalltalk', 'ack', 'ambiguous-continue'].includes(parsed.type)) {
     parsed.text ??= parsed.message ?? frame?.body?.text?.content ?? '';
     parsed.type = 'implicit-route';
   }

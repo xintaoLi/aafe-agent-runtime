@@ -363,6 +363,35 @@ async function bindImplicitCommand(command, context, manager) {
       strictRecent: command.intent?.source === 'agent-direct'
     });
     if (command.type === 'implicit-continue') {
+      if (command.intent?.source === 'agent-direct' && context.agentRouter) {
+        const owned = all.filter((task) => ownedBy(task, source) && task.status !== 'cancelled');
+        try {
+          const decision = await context.agentRouter({
+            text: command.message,
+            tasks: owned,
+            quote: context.quote,
+            latestTaskId: owned[0]?.id ?? anchor.task?.id ?? null,
+            boundTaskId: null
+          });
+          const routed = await applyLlmRoute({
+            ...decision,
+            action: 'continue',
+            taskId: decision?.taskId || owned[0]?.id || anchor.task?.id,
+            continuation: 'last'
+          }, {
+            text: command.message,
+            intent: command.intent,
+            owned: anchor.task && !owned.some((task) => task.id === anchor.task.id) ? [anchor.task, ...owned] : owned,
+            source,
+            quote: context.quote,
+            manager: context.manager
+          });
+          if (routed.type === 'continue') return routed;
+        } catch {
+          // The plan step is optional for an explicit continuation. Losing the
+          // planner must not drop the instruction.
+        }
+      }
       return followUp(anchor, all, command.message, source, command.intent);
     }
     return routeFreeform(command, anchor, all, source, { ...context, manager });
@@ -435,6 +464,18 @@ async function routeFreeform(command, anchor, tasks = [], source = {}, context =
         text, intent, owned, source, quote: context.quote, manager: context.manager
       });
     } catch {
+      if (isClearContinuation(text) && owned[0]) {
+        return {
+          type: 'continue',
+          taskId: owned[0].id,
+          message: text,
+          actorRole: 'owner',
+          anchor: 'recent',
+          via: 'continuation-fallback',
+          continuation: 'last',
+          ownerId: owned[0].source?.userId ?? source.userId ?? null
+        };
+      }
       return { type: 'error', message: '会话协调暂时未能完成，本次未执行任何任务。请稍后重试。' };
     }
   }
@@ -563,7 +604,19 @@ function followUp(anchor, tasks = [], message, source = {}, intent = null) {
   return noFollowUpTarget(tasks, source);
 }
 
+function isClearContinuation(text) {
+  const body = String(text ?? '').trim();
+  return /^继续执行(?:任务)?(?:\s*[:：]|$)/.test(body)
+    || /^继续\s*[:：]/.test(body)
+    || /继续执行下一步|继续下一步/.test(body);
+}
+
 async function applyLlmRoute(decision, { text, intent, owned, source, quote, manager }) {
+  if (decision && decision.action !== 'create' && decision.action !== 'ask' && owned[0]
+    && !decision.taskId
+    && (decision.action === 'continue' || !decision.action || isClearContinuation(text))) {
+    decision = { ...decision, action: 'continue', taskId: owned[0].id, continuation: decision.continuation || 'last' };
+  }
   const plan = renderIntentPlan(decision);
   if (decision?.action === 'create') return { type: 'create', requirement: text, intent, ...(plan ? { plan } : {}) };
   if (decision?.action === 'ask' && typeof decision.question === 'string' && decision.question.trim()) {

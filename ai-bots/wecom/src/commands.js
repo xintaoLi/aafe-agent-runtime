@@ -65,7 +65,7 @@ export function parseWeComCommand(raw) {
   match = body.match(new RegExp(`^继续\\s+(${TASK_ID})\\s*$`));
   if (match) return { type: 'need-followup', taskId: match[1] };
 
-  match = body.match(/^继续\s*[:：]\s*(.*)$/s);
+  match = body.match(/^继续(?:执行任务|执行)?\s*[:：]\s*(.*)$/s);
   if (match) {
     const message = match[1].trim();
     return message
