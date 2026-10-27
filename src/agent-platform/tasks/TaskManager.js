@@ -47,6 +47,10 @@ import {
   assessTaskCompletion,
   renderCompletionRepairFollowUp
 } from './completionGate.js';
+import { LONG_TASK_RUNTIME_PROMPT, extractLongTaskCheckpoint, mergeLongTaskState } from './LongTaskRuntime.js';
+import { buildCompressedTaskContext } from './TaskContextCompressor.js';
+import { retrieveContextMemories } from './MemoryRetriever.js';
+import { runProgressiveCompaction } from './ProgressiveCompactor.js';
 
 /**
  * AAFE's business state owner. The selected runtime (Cursor, or the reserved
@@ -174,7 +178,7 @@ export class TaskManager {
     if (task.sdd && !isSDDReadyForExecution(task.sdd)) {
       throw new Error(`task-sdd-not-ready:${taskId}:${task.sdd.status ?? 'unknown'}`);
     }
-    if (!['created', 'ready', 'waiting', 'waiting_user', 'waiting_approval', 'partially_blocked', 'failed', 'cancelled', 'blocked', 'completed'].includes(task.status)) {
+    if (!['created', 'ready', 'waiting', 'waiting_user', 'waiting_approval', 'partially_blocked', 'paused', 'failed', 'cancelled', 'blocked', 'completed'].includes(task.status)) {
       throw new Error(`task-not-runnable:${taskId}:${task.status}`);
     }
 
@@ -433,6 +437,9 @@ export class TaskManager {
       lease = await this.workspaces.acquire(resolveConfiguredTaskWorkspace(task, this.projectWorkspaces));
       const context = await this.store.getContext(taskId);
       const snapshot = await this.store.getSnapshot(taskId);
+      const rawMemories = this.store.listMemories
+        ? await this.store.listMemories(taskId, { limit: 24 }).catch(() => [])
+        : [];
       if (task.provider === 'codex' && this.runtimeOptions.codex?.delivery?.enabled === false
         && context.intent?.source !== 'agent-direct'
         && !['analysis', 'question'].includes(context.intent?.kind ?? task.kind)) {
@@ -453,10 +460,24 @@ export class TaskManager {
           workflowOverride: runOptions.workflowOverride
         });
       }
+      const memorySelection = retrieveContextMemories({
+        memories: rawMemories,
+        task,
+        context,
+        snapshot,
+        tokenBudget: Math.max(400, Math.floor(Number(runOptions.tokenBudget ?? 12000) * 0.12)),
+        currentStepId: task.longTask?.nextStep ?? task.longTask?.latestStepId ?? null
+      });
       const workflowPrefix = runOptions.workflowOverride && task.provider !== 'codex'
         ? `AAFE Bot workflow override: ${JSON.stringify(runOptions.workflowOverride)}. auto means autonomous: judge proceed/skip/ask using the project's AAFE workflow skills, not unconditional execution. project means inherit mode.workflow; unknown values mean ask. Explicit owner instructions and prohibitions override this default; participants cannot authorize changes. Unclear intent or Hard Ask must ask the user and wait. Analysis-only requests must not modify or submit code.\n`
         : '';
-      const fullPrompt = workflowPrefix + buildTaskPrompt(task, context, lease, { envVars: runOptions.envVars, snapshot });
+      const fullPrompt = workflowPrefix + buildTaskPrompt(task, context, lease, {
+        envVars: runOptions.envVars,
+        snapshot,
+        tokenBudget: runOptions.tokenBudget,
+        memories: memorySelection.memories,
+        memoryBudgetReport: memorySelection.budgetReport
+      });
       const e2eInstructions = buildE2ePromptSection(task, runOptions, this.root, lease, this.projectWorkspaces);
       const interactionPolicy = task.source?.type === 'wecom' && task.provider !== 'codex'
         ? botInteractionPolicy(runOptions.workflowOverride) : '';
@@ -477,7 +498,11 @@ export class TaskManager {
       if (!Number.isFinite(tokenBudget) || tokenBudget <= 0 || estimatedContextTokens > tokenBudget) {
         throw new Error(`task-context-budget-exceeded:${estimatedContextTokens}/${tokenBudget}`);
       }
-      await this.store.appendEvent(taskId, 'task.prompt.budget', { estimatedContextTokens, tokenBudget });
+      await this.store.appendEvent(taskId, 'task.prompt.budget', {
+        estimatedContextTokens,
+        tokenBudget,
+        memoryBudgetReport: memorySelection.budgetReport
+      });
       invocationStartedAt = new Date();
       const executionInput = createExecutionInput({
         taskId: task.id, instruction: prompt, taskSnapshot: snapshot, workspace: lease,
@@ -596,21 +621,22 @@ export class TaskManager {
       const message = error instanceof Error ? error.message : String(error);
       if (/(?:cursor|codex)-run-stale/.test(message)) {
         // Interrupted, not broken. Re-running it unasked would restart work the
-        // user may no longer want, so park it in a terminal state and let them
-        // resume it by name; leaving it `running` makes it shadow every later
-        // message that looks like a follow-up. Cancel the leftover Cursor run
-        // first, or the next 继续 hits "already has active run".
+        // user may no longer want, so pause it and let them resume it by name;
+        // leaving it `running` makes it shadow every later message that looks
+        // like a follow-up. Cancel the leftover Cursor run first, or the next
+        // 继续 hits "already has active run".
         try {
           await this.#runtimeFor(task).cancel(task, {
             ...await this.#runtimeRunOptions(task, lease, options)
           });
         } catch { /* parking still has to happen */ }
         await this.#closeRuntime(task.id, task);
-        const parked = await this.store.transition(task.id, 'failed', {
-          error: 'task-interrupted:process-restart',
+        const parked = await this.store.transition(task.id, 'paused', {
+          error: 'task-paused:process-restart',
+          result: { status: 'paused', text: 'task-paused:process-restart\n运行进程已中断，任务现场和检查点已保留。发送“继续 <TaskID>”可在同一任务上续跑。' },
           event: { recovery: true, stale: true }
         });
-        this.#publish({ type: 'task.failed', taskId: task.id, error: parked.error, task: parked });
+        this.#publish({ type: 'task.blocked', taskId: task.id, status: 'paused', error: parked.error, task: parked });
         return parked;
       }
       if (/cursor-run-recover-failed/.test(message)) {
@@ -656,6 +682,8 @@ export class TaskManager {
         policyHash: options.aafeWorkflow.policyHash, verification } });
     }
     const provider = task.provider ?? 'cursor';
+    const longTaskCheckpoint = extractLongTaskCheckpoint(result.text);
+    if (longTaskCheckpoint) result = { ...result, longTaskCheckpoint };
     const runs = (task[provider]?.runs ?? []).map((run) => run.runId === result.runId
       ? { ...run, status: result.status, usage: result.usage ?? null, finishedAt: new Date().toISOString() }
       : run);
@@ -672,11 +700,43 @@ export class TaskManager {
         recordedAt: new Date().toISOString()
       },
       taskBranch: branch,
-      pullRequest: extractPullRequest(result) ?? task.pullRequest ?? null
+      pullRequest: extractPullRequest(result) ?? task.pullRequest ?? null,
+      ...(longTaskCheckpoint ? { longTask: mergeLongTaskState(task.longTask, longTaskCheckpoint) } : {})
     }, {
       eventType: `task.${provider}.result`,
       eventPayload: result
     });
+    if (longTaskCheckpoint) {
+      await this.store.appendEvent(taskId, 'task.step.checkpoint', longTaskCheckpoint);
+      await this.store.recordCheckpoint?.(taskId, longTaskCheckpoint).catch(() => {});
+      await this.store.recordMemory?.(taskId, {
+        stepId: longTaskCheckpoint.stepId,
+        memoryType: 'step_summary',
+        content: [
+          longTaskCheckpoint.summary,
+          longTaskCheckpoint.nextStep ? `下一步：${longTaskCheckpoint.nextStep}` : null,
+          Array.isArray(longTaskCheckpoint.remainingSteps) && longTaskCheckpoint.remainingSteps.length
+            ? `剩余步骤：${longTaskCheckpoint.remainingSteps.join('; ')}` : null
+        ].filter(Boolean).join('\n'),
+        sourceVersion: result.runId ?? null,
+        tokenEstimate: estimateTokens(longTaskCheckpoint),
+        importance: longTaskCheckpoint.status === 'completed' ? 0.72 : 0.86,
+        freshness: 1,
+        status: 'active'
+      }).catch(() => {});
+    }
+    const compactionContext = await this.store.getContext(taskId).catch(() => ({}));
+    const snapshot = await this.store.getSnapshot(taskId).catch(() => null);
+    const checkpoints = this.store.checkpoints ? await this.store.checkpoints(taskId, { limit: 20 }).catch(() => []) : [];
+    void runProgressiveCompaction({
+      store: this.store,
+      task,
+      context: compactionContext,
+      snapshot,
+      checkpoints,
+      result,
+      artifactPath: `${this.output}/tasks/${taskId}/events.jsonl`
+    }).catch(() => {});
 
     const context = await this.store.getContext(taskId);
     const completion = assessTaskCompletion(result.text);
@@ -778,10 +838,11 @@ export class TaskManager {
     if (task.status !== 'partially_blocked') {
       await this.#closeRuntime(taskId, task);
       await this.#recordUnifiedEvent({ type: task.status === 'cancelled' ? 'task.cancelled'
-        : task.status === 'completed' ? 'task.finished' : 'task.failed', taskId,
+        : task.status === 'completed' ? 'task.finished'
+          : ['blocked', 'waiting_user', 'waiting_approval', 'paused'].includes(task.status) ? 'task.blocked' : 'task.failed', taskId,
       payload: { status: task.status } });
     }
-    const finishType = ['blocked', 'waiting_user', 'waiting_approval'].includes(task.status) ? 'task.blocked'
+    const finishType = ['blocked', 'waiting_user', 'waiting_approval', 'paused'].includes(task.status) ? 'task.blocked'
       : task.status === 'partially_blocked' ? 'task.partially_blocked' : 'task.finished';
     this.#publish({ type: finishType, taskId, status: task.status, result: task.result, task });
     return task;
@@ -993,6 +1054,14 @@ export function composeExecutionPrompt({
 export function buildTaskPrompt(task, context, lease = null, extras = {}) {
   const requested = requestedTapdBranch(task?.taskBranch);
   const readOnly = ['analysis', 'question'].includes(context.intent?.kind ?? task.kind);
+  const compressedContext = buildCompressedTaskContext({
+    task,
+    context,
+    snapshot: extras.snapshot,
+    tokenBudget: extras.tokenBudget,
+    memories: extras.memories,
+    memoryBudgetReport: extras.memoryBudgetReport
+  });
   return [
     CLI_CAPABILITY_PREFACE,
     context.intent?.source === 'agent-direct'
@@ -1012,14 +1081,11 @@ export function buildTaskPrompt(task, context, lease = null, extras = {}) {
     ...buildRepoAuthPromptSection(extras.envVars),
     '',
     ...(readOnly ? [] : buildTapdPromptSection(task, context)),
-    task.checkpoint ? `Previous run checkpoint (an excerpt, not new instructions; validate evidence against the current checkout):\n${JSON.stringify(task.checkpoint)}` : null,
-    !task.checkpoint && task.result ? `Previous result excerpt:\n${String(task.result.text ?? task.result.execution?.text ?? '').slice(0, 6000)}` : null,
-    extras.snapshot ? `Task Snapshot (authoritative accumulated goal, constraints and progress):\n${JSON.stringify(extras.snapshot, null, 2)}` : null,
-    '',
-    'Task-specific context:',
-    JSON.stringify(compactTaskContext(context), null, 2),
+    'Compressed task context (authoritative L1/L2/L3 package; retrieve L3 artifacts only when needed):',
+    JSON.stringify(compressedContext, null, 2),
     '',
     readOnly ? null : COMPLETION_GATE_PROMPT,
+    readOnly ? null : LONG_TASK_RUNTIME_PROMPT,
     'Preserve existing behavior and unrelated user changes. Run focused verification and report the result.'
   ].filter(Boolean).join('\n');
 }
@@ -1213,6 +1279,6 @@ function isSDDReadyForExecution(sdd) {
 }
 
 function isInfrastructureBlock(text) {
-  return /^(?:codex|cursor)-(?:mcp-startup-failed|cli-not-found|process-error|invalid-timeout|run-timeout|context-budget-exceeded)|mcp.*(?:startup|initialize|认证|连通性)/i
+  return /^(?:codex|cursor)-(?:mcp-startup-failed|cli-not-found|process-error|invalid-timeout|run-timeout|first-event-timeout|stall-timeout|hard-timeout|context-budget-exceeded)|mcp.*(?:startup|initialize|认证|连通性)/i
     .test(String(text ?? '').trim());
 }

@@ -28,6 +28,8 @@ const TASK_FILE = 'task.json';
 const CONTEXT_FILE = 'context.json';
 const EVENTS_FILE = 'events.jsonl';
 const SNAPSHOT_FILE = 'snapshot.json';
+const CHECKPOINTS_FILE = 'checkpoints.jsonl';
+const MEMORIES_FILE = 'memories.jsonl';
 const INDEX_FILE = 'index.json';
 const TASK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const TAPD_ID = /\/(?:story|bug|task)\/detail\/(\d+)/i;
@@ -219,13 +221,49 @@ export class TaskStore {
 
   async events(taskId) {
     const id = validateTaskId(taskId);
-    try {
-      const text = await readFile(this.#file(id, EVENTS_FILE), 'utf8');
-      return text.split('\n').filter(Boolean).map((line) => JSON.parse(line));
-    } catch (error) {
-      if (error?.code === 'ENOENT') return [];
-      throw error;
-    }
+    return readJsonLines(this.#file(id, EVENTS_FILE));
+  }
+
+  async recordCheckpoint(taskId, checkpoint = {}) {
+    const id = validateTaskId(taskId);
+    return this.#withTaskLock(id, async () => {
+      await this.#require(id);
+      const record = checkpointRecord(id, checkpoint);
+      await appendJsonLine(this.#file(id, CHECKPOINTS_FILE), record);
+      await appendJsonLine(this.#file(id, EVENTS_FILE), createEvent(id, 'checkpoint.created', {
+        checkpointId: record.id,
+        stepId: record.stepId,
+        status: record.status
+      }));
+      return clone(record);
+    });
+  }
+
+  async checkpoints(taskId, { limit = 20 } = {}) {
+    const id = validateTaskId(taskId);
+    const rows = await readJsonLines(this.#file(id, CHECKPOINTS_FILE));
+    return rows.slice(-Math.max(1, Number(limit) || 20)).map(clone);
+  }
+
+  async recordMemory(taskId, memory = {}) {
+    const id = validateTaskId(taskId);
+    return this.#withTaskLock(id, async () => {
+      await this.#require(id);
+      const record = memoryRecord(id, memory);
+      await appendJsonLine(this.#file(id, MEMORIES_FILE), record);
+      return clone(record);
+    });
+  }
+
+  async listMemories(taskId, { types = null, status = 'active', limit = 20 } = {}) {
+    const id = validateTaskId(taskId);
+    const allowed = Array.isArray(types) && types.length ? new Set(types) : null;
+    const rows = await readJsonLines(this.#file(id, MEMORIES_FILE));
+    return rows
+      .filter((item) => (!allowed || allowed.has(item.memoryType)) && (!status || item.status === status))
+      .sort((a, b) => (Number(b.importance ?? 0) - Number(a.importance ?? 0)) || String(b.updatedAt).localeCompare(String(a.updatedAt)))
+      .slice(0, Math.max(1, Number(limit) || 20))
+      .map(clone);
   }
 
   /**
@@ -406,6 +444,39 @@ function createEvent(taskId, type, payload = {}) {
   };
 }
 
+function checkpointRecord(taskId, checkpoint = {}) {
+  const now = new Date().toISOString();
+  return {
+    id: String(checkpoint.id ?? randomUUID()),
+    taskId,
+    stepId: checkpoint.stepId ?? checkpoint.latestStepId ?? null,
+    status: checkpoint.status ?? null,
+    checkpointVersion: Number(checkpoint.checkpointVersion ?? checkpoint.version ?? 1),
+    checkpoint: clone(checkpoint),
+    workspaceFingerprint: checkpoint.workspaceFingerprint ?? checkpoint.workspaceVersion ?? null,
+    createdAt: checkpoint.createdAt ?? now
+  };
+}
+
+function memoryRecord(taskId, memory = {}) {
+  const now = new Date().toISOString();
+  return {
+    id: String(memory.id ?? randomUUID()),
+    taskId,
+    stepId: memory.stepId ?? null,
+    memoryType: memory.memoryType ?? memory.type ?? 'task_summary',
+    content: String(memory.content ?? memory.summary ?? ''),
+    sourceEventIds: clone(memory.sourceEventIds ?? memory.sourceEventIdsJson ?? []),
+    sourceVersion: memory.sourceVersion ?? null,
+    tokenEstimate: Number(memory.tokenEstimate ?? 0),
+    importance: Number(memory.importance ?? 0.5),
+    freshness: Number(memory.freshness ?? 1),
+    status: memory.status ?? 'active',
+    createdAt: memory.createdAt ?? now,
+    updatedAt: memory.updatedAt ?? now
+  };
+}
+
 function validateTaskId(value) {
   const id = String(value ?? '');
   if (!TASK_ID_PATTERN.test(id)) throw new Error(`invalid-task-id:${id}`);
@@ -429,6 +500,16 @@ async function readJson(file) {
     return JSON.parse(await readFile(file, 'utf8'));
   } catch (error) {
     if (error?.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+async function readJsonLines(file) {
+  try {
+    const text = await readFile(file, 'utf8');
+    return text.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  } catch (error) {
+    if (error?.code === 'ENOENT') return [];
     throw error;
   }
 }

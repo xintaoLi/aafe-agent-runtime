@@ -28,6 +28,7 @@ import { codexWorkflowPrompt, codexToolReceipt } from './CodexWorkflow.js';
 import { REPO_GITHUB_TOKEN_ENV, REPO_GONGFENG_TOKEN_ENV, githubHttpExtraHeader, withGithubGitAuthEnv } from '../../cli/repoConfig.js';
 import { estimateTokens } from '../../ide-bridge/context/tokens.js';
 import { normalizeUsage } from '../../llm/usage.js';
+import { createCliRunWatchdog, resolveCliRunTimeouts } from './CliRunWatchdog.js';
 
 /**
  * Official CLI transport. Persist the native thread ID; never resume --last.
@@ -69,8 +70,7 @@ export class CodexTaskRuntime {
     let mcp;
     try { mcp = toCodexMcpOverrides(settings.mcpServers ?? {}, options.cwd, { approvalMode: delivery ? 'prompt' : undefined }); }
     catch (error) { return { status: 'blocked', text: error.message }; }
-    const timeoutMs = settings.timeoutMs ?? 30 * 60_000;
-    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('codex-invalid-timeout');
+    const timeouts = resolveCliRunTimeouts(settings, options);
     const sandbox = options.executionMode === 'plan' ? 'read-only' : 'workspace-write';
     // Do not inherit desktop plugins or hooks. Authentication and exec rules
     // remain available; bot workers are not interactive desktop assistants.
@@ -130,10 +130,18 @@ export class CodexTaskRuntime {
     };
     active.stop = stop;
     const emit = (type, payload) => this.onEvent({ taskId: task.id, type: `codex.${type}`, payload });
+    const watchdog = createCliRunWatchdog({
+      provider: 'codex',
+      timeouts,
+      emit: (type, payload) => this.onEvent({ taskId: task.id, type, payload }),
+      stop
+    });
+    watchdog.start();
     const consume = (line) => {
       if (!line.trim()) return;
       let event;
       try { event = JSON.parse(line); } catch { stop('codex-invalid-json'); return; }
+      watchdog.markEvent(event.type ?? 'json');
       events = events.then(async () => {
         if (event.type === 'thread.started') {
           if (!validThreadId(event.thread_id) || (agentId && agentId !== event.thread_id)) throw new Error('codex-thread-mismatch');
@@ -142,6 +150,7 @@ export class CodexTaskRuntime {
         }
         if (event.type === 'turn.started') await emit('run.started', { runId });
         if (event.type === 'item.completed') {
+          watchdog.markEvent('item.completed', { progress: true });
           const receipt = codexToolReceipt(event.item);
           if (receipt) {
             receipt.id = `${runId}:${receipt.id}`;
@@ -156,6 +165,7 @@ export class CodexTaskRuntime {
           if (!text.trimStart().startsWith('{')) await emit('message', { text, messageId: event.item.id });
         }
         if (event.type === 'item.started' && event.item?.type === 'command_execution') {
+          watchdog.markEvent('command.started', { progress: true });
           await emit('message', { tools: [{ name: 'command', detail: redact(event.item.command ?? '').slice(0, 160) }] });
         }
         // Codex reports its reasoning summary as its own item, emitted once at
@@ -185,7 +195,6 @@ export class CodexTaskRuntime {
       if (/required MCP servers? failed|MCP.*(?:failed to initialize|startup failed)/i.test(diagnosticTail)) mcpStartupFailed = true;
     });
     child.stdin.on('error', () => stop('codex-stdin-failed'));
-    const timer = setTimeout(() => stop('codex-run-timeout'), timeoutMs);
     child.on('error', (error) => { failure = error.code === 'ENOENT' ? 'codex-cli-not-found' : 'codex-process-error'; });
     child.on('close', (code) => resolveClosed(code));
     child.stdin.end(prompt);
@@ -221,7 +230,7 @@ export class CodexTaskRuntime {
         text: outcome.summary + (outcome.remainingSteps.length ? `\n待处理：\n${outcome.remainingSteps.map((step) => `- ${step}`).join('\n')}` : ''),
         outcome: { ...outcome, status }, usage, receipts };
     } finally {
-      clearTimeout(timer);
+      watchdog.close();
       clearTimeout(active.killTimer);
       this.active.delete(task.id);
     }
@@ -269,6 +278,7 @@ function summarizeMcpStartupFailure(text) {
     .map((line) => line.trim())
     .filter(Boolean)
     .filter((line) => !/^\[?\d{4}-\d{2}-\d{2}T/.test(line))
+    .filter((line) => !/sensitive|secret|token|authorization|cookie/i.test(line))
     .slice(-8);
   const summary = lines.join(' | ');
   return summary || '检查 MCP 连通性、认证和工具初始化。';

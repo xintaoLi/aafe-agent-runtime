@@ -27,6 +27,7 @@ const STATUS_TITLE = Object.freeze({
   waiting: '任务等待补充',
   waiting_user: '等待补充信息',
   waiting_approval: '等待操作授权',
+  paused: '已暂停，可继续',
   verifying: '任务验证中',
   blocked: '等待补充 / 确认',
   completed: '已完成',
@@ -54,7 +55,7 @@ export function buildTaskCard(task) {
       { text: '查看状态', style: 1, key: `status:${id}` },
       { text: '展开思考过程', style: 1, key: `process:${id}` },
       { text: '发送可复制结果', style: 1, key: `copy:${id}` },
-      ...(['blocked', 'waiting_user', 'waiting_approval'].includes(detail?.status)
+      ...(['blocked', 'waiting_user', 'waiting_approval', 'paused'].includes(detail?.status)
         ? [{ text: '补充信息', style: 1, key: `feedback:${id}` }]
         : ['completed', 'failed', 'cancelled'].includes(detail?.status) ? []
           : [{ text: '终止', style: 3, key: `cancel:${id}` }])

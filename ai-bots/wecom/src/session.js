@@ -58,5 +58,5 @@ export function notifyTargetFromSource(source = {}) {
 }
 
 export function isTerminalStatus(status) {
-  return ['completed', 'failed', 'cancelled'].includes(status);
+  return ['completed', 'failed', 'cancelled', 'paused'].includes(status);
 }

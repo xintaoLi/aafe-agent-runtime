@@ -34,8 +34,37 @@ export class SqliteTaskStore {
         event_type TEXT NOT NULL, event_json TEXT NOT NULL, created_at TEXT NOT NULL,
         FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
       );
+      CREATE TABLE IF NOT EXISTS task_steps (
+        id TEXT PRIMARY KEY, task_id TEXT NOT NULL, step_index INTEGER NOT NULL DEFAULT 0,
+        goal TEXT NOT NULL DEFAULT '', scope_json TEXT NOT NULL DEFAULT '[]',
+        done_criteria_json TEXT NOT NULL DEFAULT '[]', dependencies_json TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'pending', attempt INTEGER NOT NULL DEFAULT 0,
+        timeout_ms INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+        FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
+      );
+      CREATE TABLE IF NOT EXISTS agent_sessions (
+        id TEXT PRIMARY KEY, task_id TEXT NOT NULL, step_id TEXT NOT NULL DEFAULT '',
+        provider TEXT NOT NULL, session_id TEXT, process_id INTEGER,
+        workspace_path TEXT, status TEXT NOT NULL, started_at TEXT, ended_at TEXT, updated_at TEXT NOT NULL,
+        FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
+      );
+      CREATE TABLE IF NOT EXISTS task_checkpoints (
+        id TEXT PRIMARY KEY, task_id TEXT NOT NULL, step_id TEXT,
+        checkpoint_version INTEGER NOT NULL, checkpoint_json TEXT NOT NULL,
+        workspace_fingerprint TEXT, created_at TEXT NOT NULL,
+        FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
+      );
+      CREATE TABLE IF NOT EXISTS context_memories (
+        id TEXT PRIMARY KEY, task_id TEXT NOT NULL, step_id TEXT, memory_type TEXT NOT NULL,
+        content TEXT NOT NULL, source_event_ids_json TEXT NOT NULL, source_version TEXT,
+        token_estimate INTEGER NOT NULL, importance REAL NOT NULL, freshness REAL NOT NULL,
+        status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+        FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
+      );
       CREATE INDEX IF NOT EXISTS idx_tasks_status_updated ON tasks(status, updated_at DESC);
       CREATE INDEX IF NOT EXISTS idx_events_task_id ON task_events(task_id, id);
+      CREATE INDEX IF NOT EXISTS idx_checkpoints_task_created ON task_checkpoints(task_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_memories_task_type_status ON context_memories(task_id, memory_type, status);
     `);
   }
 
@@ -108,6 +137,61 @@ export class SqliteTaskStore {
     return this.db.prepare('SELECT event_json FROM task_events WHERE task_id=? ORDER BY id').all(taskId)
       .map((row) => JSON.parse(row.event_json));
   }
+
+  async recordCheckpoint(taskId, checkpoint = {}) {
+    this.#require(taskId);
+    const record = checkpointRecord(taskId, checkpoint);
+    this.db.prepare(`INSERT INTO task_checkpoints(
+      id,task_id,step_id,checkpoint_version,checkpoint_json,workspace_fingerprint,created_at
+    ) VALUES(?,?,?,?,?,?,?)`).run(
+      record.id, record.taskId, record.stepId, record.checkpointVersion, json(record.checkpoint),
+      record.workspaceFingerprint, record.createdAt
+    );
+    if (record.stepId) this.#upsertStep(record);
+    this.#event(taskId, 'checkpoint.created', { checkpointId: record.id, stepId: record.stepId, status: record.status });
+    return clone(record);
+  }
+
+  async checkpoints(taskId, { limit = 20 } = {}) {
+    this.#require(taskId);
+    return this.db.prepare('SELECT * FROM task_checkpoints WHERE task_id=? ORDER BY created_at DESC LIMIT ?')
+      .all(taskId, Math.max(1, Number(limit) || 20))
+      .reverse()
+      .map((row) => ({
+        id: row.id,
+        taskId: row.task_id,
+        stepId: row.step_id,
+        checkpointVersion: row.checkpoint_version,
+        checkpoint: JSON.parse(row.checkpoint_json),
+        workspaceFingerprint: row.workspace_fingerprint,
+        createdAt: row.created_at
+      }));
+  }
+
+  async recordMemory(taskId, memory = {}) {
+    this.#require(taskId);
+    const record = memoryRecord(taskId, memory);
+    this.db.prepare(`INSERT INTO context_memories(
+      id,task_id,step_id,memory_type,content,source_event_ids_json,source_version,
+      token_estimate,importance,freshness,status,created_at,updated_at
+    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      record.id, record.taskId, record.stepId, record.memoryType, record.content, json(record.sourceEventIds),
+      record.sourceVersion, record.tokenEstimate, record.importance, record.freshness, record.status,
+      record.createdAt, record.updatedAt
+    );
+    return clone(record);
+  }
+
+  async listMemories(taskId, { types = null, status = 'active', limit = 20 } = {}) {
+    this.#require(taskId);
+    const rows = this.db.prepare('SELECT * FROM context_memories WHERE task_id=? ORDER BY importance DESC, updated_at DESC')
+      .all(taskId);
+    const allowed = Array.isArray(types) && types.length ? new Set(types) : null;
+    return rows
+      .map(memoryFromRow)
+      .filter((item) => (!allowed || allowed.has(item.memoryType)) && (!status || item.status === status))
+      .slice(0, Math.max(1, Number(limit) || 20));
+  }
   async list({ statuses = null, sourceType = null, conversationId = null, userId = null, limit = 1000 } = {}) {
     const rows = this.db.prepare('SELECT task_json FROM tasks ORDER BY updated_at DESC').all();
     return rows.map((row) => JSON.parse(row.task_json)).filter((task) =>
@@ -141,6 +225,20 @@ export class SqliteTaskStore {
       .run(taskId, type, json(event), event.createdAt);
     return clone(event);
   }
+  #upsertStep(record) {
+    const checkpoint = record.checkpoint ?? {};
+    const now = new Date().toISOString();
+    this.db.prepare(`INSERT INTO task_steps(
+      id,task_id,step_index,goal,scope_json,done_criteria_json,dependencies_json,status,attempt,timeout_ms,created_at,updated_at
+    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET status=excluded.status, updated_at=excluded.updated_at`)
+      .run(
+        record.stepId, record.taskId, Number(checkpoint.stepIndex ?? 0), String(checkpoint.goal ?? checkpoint.summary ?? ''),
+        json(checkpoint.scope ?? checkpoint.changedFiles ?? []), json(checkpoint.doneCriteria ?? checkpoint.verification ?? []),
+        json(checkpoint.dependencies ?? []), String(record.status ?? 'pending'), Number(checkpoint.attempt ?? 0),
+        Number(checkpoint.timeoutMs ?? 0), now, now
+      );
+  }
 }
 
 export async function migrateTaskStore(source, target, { limit = 100000 } = {}) {
@@ -166,6 +264,54 @@ function taskRecord(partial) {
     status, cursor: { agentId: partial.cursor?.agentId ?? null, activeRunId: partial.cursor?.activeRunId ?? null, runs: clone(partial.cursor?.runs ?? []) },
     sdd: clone(partial.sdd ?? null), execution: clone(partial.execution ?? null), pullRequest: clone(partial.pullRequest ?? null),
     result: clone(partial.result ?? null), error: partial.error ?? null, createdAt: partial.createdAt ?? now, updatedAt: partial.updatedAt ?? now };
+}
+function checkpointRecord(taskId, checkpoint = {}) {
+  const now = new Date().toISOString();
+  return {
+    id: String(checkpoint.id ?? randomUUID()),
+    taskId,
+    stepId: checkpoint.stepId ?? checkpoint.latestStepId ?? null,
+    status: checkpoint.status ?? null,
+    checkpointVersion: Number(checkpoint.checkpointVersion ?? checkpoint.version ?? 1),
+    checkpoint: clone(checkpoint),
+    workspaceFingerprint: checkpoint.workspaceFingerprint ?? checkpoint.workspaceVersion ?? null,
+    createdAt: checkpoint.createdAt ?? now
+  };
+}
+function memoryRecord(taskId, memory = {}) {
+  const now = new Date().toISOString();
+  return {
+    id: String(memory.id ?? randomUUID()),
+    taskId,
+    stepId: memory.stepId ?? null,
+    memoryType: memory.memoryType ?? memory.type ?? 'task_summary',
+    content: String(memory.content ?? memory.summary ?? ''),
+    sourceEventIds: clone(memory.sourceEventIds ?? memory.sourceEventIdsJson ?? []),
+    sourceVersion: memory.sourceVersion ?? null,
+    tokenEstimate: Number(memory.tokenEstimate ?? 0),
+    importance: Number(memory.importance ?? 0.5),
+    freshness: Number(memory.freshness ?? 1),
+    status: memory.status ?? 'active',
+    createdAt: memory.createdAt ?? now,
+    updatedAt: memory.updatedAt ?? now
+  };
+}
+function memoryFromRow(row) {
+  return {
+    id: row.id,
+    taskId: row.task_id,
+    stepId: row.step_id,
+    memoryType: row.memory_type,
+    content: row.content,
+    sourceEventIds: JSON.parse(row.source_event_ids_json),
+    sourceVersion: row.source_version,
+    tokenEstimate: row.token_estimate,
+    importance: row.importance,
+    freshness: row.freshness,
+    status: row.status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
 }
 function json(value) { return JSON.stringify(value ?? null); }
 function clone(value) { return value == null ? value : structuredClone(value); }

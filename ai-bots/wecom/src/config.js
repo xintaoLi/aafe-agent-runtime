@@ -58,6 +58,9 @@ export async function loadWeComBotConfig({
     executable: firstNonEmpty(env.AAFE_WECOM_CURSOR_EXECUTABLE, cursorRaw.executable) ?? 'agent',
     sandbox: firstNonEmpty(env.AAFE_WECOM_CURSOR_SANDBOX, cursorRaw.sandbox),
     timeoutMs: Number(cursorRaw.timeoutMs) > 0 ? Number(cursorRaw.timeoutMs) : 30 * 60_000,
+    firstEventTimeoutMs: positiveNumber(env.AAFE_WECOM_CURSOR_FIRST_EVENT_TIMEOUT_MS, cursorRaw.firstEventTimeoutMs),
+    stallTimeoutMs: positiveNumber(env.AAFE_WECOM_CURSOR_STALL_TIMEOUT_MS, cursorRaw.stallTimeoutMs),
+    hardTimeoutMs: positiveNumber(env.AAFE_WECOM_CURSOR_HARD_TIMEOUT_MS, cursorRaw.hardTimeoutMs),
     apiKeyEnv: cursorKeyEnv,
     apiKey: firstNonEmpty(env[cursorKeyEnv], env.CURSOR_API_KEY, cursorRaw.apiKey,
       agent.provider === 'cursor' ? agent.apiKey : null, local.apiKey),
@@ -80,7 +83,10 @@ export async function loadWeComBotConfig({
     model: firstNonEmpty(env.AAFE_WECOM_CODEX_MODEL, local.codex?.model,
       provider === 'codex' ? firstNonEmpty(env.AAFE_WECOM_MODEL, env.WECOM_MODEL,
         projectConfig.agent?.provider === 'codex' ? projectConfig.agent?.model : null) : null),
-    timeoutMs: Number(local.codex?.timeoutMs) > 0 ? Number(local.codex.timeoutMs) : 30 * 60_000
+    timeoutMs: Number(local.codex?.timeoutMs) > 0 ? Number(local.codex.timeoutMs) : 30 * 60_000,
+    firstEventTimeoutMs: positiveNumber(env.AAFE_WECOM_CODEX_FIRST_EVENT_TIMEOUT_MS, local.codex?.firstEventTimeoutMs),
+    stallTimeoutMs: positiveNumber(env.AAFE_WECOM_CODEX_STALL_TIMEOUT_MS, local.codex?.stallTimeoutMs),
+    hardTimeoutMs: positiveNumber(env.AAFE_WECOM_CODEX_HARD_TIMEOUT_MS, local.codex?.hardTimeoutMs)
   };
 
   const botId = firstNonEmpty(env.WECOM_BOT_ID, local.botId);
@@ -361,6 +367,9 @@ export function createTaskManagerOptions(config, extra = {}) {
         executable: config.cursor?.executable ?? 'agent',
         sandbox: config.cursor?.sandbox ?? null,
         timeoutMs: config.cursor?.timeoutMs ?? 30 * 60_000,
+        firstEventTimeoutMs: config.cursor?.firstEventTimeoutMs,
+        stallTimeoutMs: config.cursor?.stallTimeoutMs,
+        hardTimeoutMs: config.cursor?.hardTimeoutMs,
         model: config.cursor?.model ?? null,
         apiKey: config.cursor?.apiKey ?? null
       },

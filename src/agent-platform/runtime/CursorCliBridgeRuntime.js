@@ -22,6 +22,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import path from 'node:path';
+import { createCliRunWatchdog, resolveCliRunTimeouts } from './CliRunWatchdog.js';
 
 /**
  * TAPD and GitHub skills stay available, but they are not the whole toolset.
@@ -119,8 +120,7 @@ export class CursorCliBridgeRuntime {
     // text from being parsed as another flag. The session, not this process,
     // keeps the prior transcript.
     args.push('--', String(prompt));
-    const timeoutMs = settings.timeoutMs ?? options.timeoutMs ?? 30 * 60_000;
-    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('cursor-cli-invalid-timeout');
+    const timeouts = resolveCliRunTimeouts(settings, options);
     const apiKey = options.apiKey ?? settings.apiKey ?? null;
     const env = cliEnv(this.env, apiKey);
     const secretValues = [apiKey, env.CURSOR_API_KEY].filter((value) => typeof value === 'string' && value.length > 3);
@@ -146,10 +146,19 @@ export class CursorCliBridgeRuntime {
     };
     active.stop = stop;
     const emit = (type, payload) => this.onEvent({ taskId: task.id, type, payload });
+    const watchdog = createCliRunWatchdog({
+      provider: 'cursor',
+      reasonPrefix: 'cursor-cli',
+      timeouts,
+      emit,
+      stop
+    });
+    watchdog.start();
     const consume = (line) => {
       if (!line.trim()) return;
       let event;
       try { event = JSON.parse(line); } catch { return; }
+      watchdog.markEvent(event.type ?? 'json');
       events = events.then(async () => {
         const nextSession = validSessionId(event.session_id) ? event.session_id : null;
         if (nextSession) {
@@ -162,13 +171,16 @@ export class CursorCliBridgeRuntime {
         }
         if (event.type === 'assistant' && isStreamDelta(event)) {
           const delta = redact(assistantText(event));
+          watchdog.markEvent('assistant.delta', { progress: Boolean(delta.trim()) });
           if (delta.trim()) await emit('cursor.message', { type: 'assistant', text: delta });
         }
         if (event.type === 'tool_call' && event.subtype === 'started') {
           const tool = toolCallSummary(event);
+          watchdog.markEvent('tool.started', { progress: Boolean(tool) });
           if (tool) await emit('cursor.message', { type: 'tool', tools: [tool] });
         }
         if (event.type === 'result') {
+          watchdog.markEvent('result', { progress: true });
           text = redact(event.result ?? '').slice(-64_000);
           if (event.is_error || event.subtype === 'error') failure ??= 'cursor-cli-run-failed';
         }
@@ -186,7 +198,6 @@ export class CursorCliBridgeRuntime {
     let diagnosticTail = '';
     child.stderr.on('data', (chunk) => { diagnosticTail = (diagnosticTail + chunk.toString()).slice(-4096); });
     child.stdin.on('error', () => stop('cursor-cli-stdin-failed'));
-    const timer = setTimeout(() => stop('cursor-cli-run-timeout'), timeoutMs);
     child.on('error', (error) => { failure = error.code === 'ENOENT' ? 'cursor-cli-not-found' : 'cursor-cli-process-error'; });
     child.on('close', (code) => resolveClosed(code));
     child.stdin.end();
@@ -204,7 +215,7 @@ export class CursorCliBridgeRuntime {
       await emit('cursor.run.completed', { agentId, runId, transport: 'cli' });
       return { status: 'finished', agentId, runId, text, transport: 'cli' };
     } finally {
-      clearTimeout(timer);
+      watchdog.close();
       clearTimeout(active.killTimer);
       this.active.delete(task.id);
     }

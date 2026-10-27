@@ -32,6 +32,10 @@ import {
 } from '../src/agent-platform/runtime/CloudProjectReadiness.js';
 import { TaskManager, buildE2ePromptSection, buildTaskPrompt, resolveConfiguredTaskWorkspace, resolveTaskRuntimeCwd } from '../src/agent-platform/tasks/TaskManager.js';
 import { assessTaskCompletion } from '../src/agent-platform/tasks/completionGate.js';
+import { buildCompressedTaskContext } from '../src/agent-platform/tasks/TaskContextCompressor.js';
+import { compressDeterministic } from '../src/agent-platform/tasks/DeterministicCompressor.js';
+import { compileTaskMemory } from '../src/agent-platform/tasks/TaskStateCompiler.js';
+import { retrieveContextMemories } from '../src/agent-platform/tasks/MemoryRetriever.js';
 import { assessVisualComparison } from '../src/agent-platform/tasks/visualComparison.js';
 import {
   buildRepoAuthPromptSection,
@@ -117,6 +121,49 @@ try {
   const leaked = await store.getContext('task-a');
   leaked.secret = 'mutated';
   assert.deepEqual(await store.getContext('task-a'), { secret: 'context-a' });
+  await store.recordCheckpoint('task-a', {
+    stepId: 'S1',
+    status: 'completed',
+    summary: '完成 S1',
+    nextStep: 'S2'
+  });
+  await store.recordMemory('task-a', {
+    stepId: 'S1',
+    memoryType: 'step_summary',
+    content: 'S1 已完成，S2 待执行',
+    importance: 0.9
+  });
+  assert.equal((await store.checkpoints('task-a'))[0].stepId, 'S1');
+  assert.equal((await store.listMemories('task-a'))[0].content, 'S1 已完成，S2 待执行');
+  const taskMemory = compileTaskMemory({
+    task: { id: 'task-a', requirement: '完成迁移', longTask: { remainingSteps: ['S2'] } },
+    context: { constraints: ['不得改公共 API'], acceptanceCriteria: ['测试通过'] },
+    snapshot: { pendingSteps: ['S2'], blockers: [] },
+    checkpoints: await store.checkpoints('task-a')
+  });
+  assert.equal(taskMemory.constraints[0].content, '不得改公共 API');
+  assert.equal(taskMemory.pendingSteps[0].stepId, 'S2');
+  const selectedMemories = retrieveContextMemories({
+    memories: [
+      { id: 'm-constraint', memoryType: 'constraint', content: '不得改公共 API', tokenEstimate: 9999, importance: 1 },
+      { id: 'm-low', memoryType: 'step_summary', content: '无关历史', tokenEstimate: 9999, importance: 0.1 }
+    ],
+    task: { id: 'task-a', requirement: '完成迁移' },
+    tokenBudget: 10
+  });
+  assert.equal(selectedMemories.memories.some((item) => item.id === 'm-constraint'), true);
+  assert.equal(selectedMemories.budgetReport.omitted >= 1, true);
+
+  const compressedLog = compressDeterministic({
+    type: 'terminal',
+    command: 'npm test',
+    exitCode: 1,
+    artifactPath: '.aafe/tasks/task-a/test.log',
+    content: ['ok', ...Array.from({ length: 8 }, () => 'WARN same'), 'AssertionError: expected true', 'at test.js:1'].join('\n')
+  });
+  assert.match(compressedLog.content, /AssertionError/);
+  assert.match(compressedLog.content, /重复内容聚合/);
+  assert.equal(compressedLog.sourceArtifactIds[0], '.aafe/tasks/task-a/test.log');
   await store.transition('task-a', 'queued');
   await store.transition('task-a', 'running');
   await store.transition('task-a', 'completed');
@@ -635,9 +682,9 @@ try {
   staleManager.subscribe((event) => recoveredEvents.push(event));
   const staleRecovery = await staleManager.recover();
   const parked = await staleRecovery[0].promise;
-  assert.equal(parked.status, 'failed');
-  assert.equal(parked.error, 'task-interrupted:process-restart');
-  assert.equal(recoveredEvents.some((event) => event.type === 'task.failed'), true);
+  assert.equal(parked.status, 'paused');
+  assert.equal(parked.error, 'task-paused:process-restart');
+  assert.equal(recoveredEvents.some((event) => event.type === 'task.blocked' && event.status === 'paused'), true);
   assert.equal(staleCancels, 1);
   // Re-running yesterday's requirement unasked is the surprise we are avoiding.
   assert.equal(staleRuns, 0);
@@ -1255,6 +1302,106 @@ try {
   assert.equal(genericSettled.status, 'completed');
   assert.equal(genericRuns, 2);
   await genericManager.close();
+
+  let checkpointPrompt = '';
+  const checkpointRuntime = {
+    async run(_task, prompt) {
+      checkpointPrompt = String(prompt);
+      return {
+        agentId: 'agent-checkpoint',
+        runId: 'run-checkpoint',
+        status: 'finished',
+        text: [
+          '完成模块 A。',
+          'task-checkpoint:',
+          '```json',
+          JSON.stringify({
+            stepId: 'S3-module-a',
+            status: 'completed',
+            summary: '完成模块 A 修改',
+            changedFiles: ['src/a.ts'],
+            verification: { unit: 'passed' },
+            nextStep: 'S4-module-b',
+            remainingSteps: ['S4-module-b'],
+            artifacts: [{ type: 'test-log', path: '.aafe/tasks/generic/log.txt' }]
+          }),
+          '```',
+          'completion-check: passed'
+        ].join('\n'),
+        git: {}
+      };
+    },
+    async recover() { return { status: 'finished', text: 'x' }; },
+    async cancel() { return { cancelled: true }; },
+    async close() {},
+    async closeAll() {}
+  };
+  const checkpointManager = new TaskManager({
+    root: path.join(fixture, 'long-checkpoint'),
+    runtime: checkpointRuntime,
+    validateProjectRuntime: false
+  });
+  await checkpointManager.create({ id: 'checkpoint-task', requirement: '分步骤完成模块迁移' });
+  const checkpointTask = await checkpointManager.start('checkpoint-task');
+  assert.equal(checkpointTask.status, 'completed');
+  assert.equal(checkpointTask.longTask.latestStepId, 'S3-module-a');
+  assert.equal(checkpointTask.longTask.nextStep, 'S4-module-b');
+  assert.equal(checkpointTask.longTask.steps['S3-module-a'].verification.unit, 'passed');
+  assert.equal((await checkpointManager.events('checkpoint-task')).some((event) => event.type === 'task.step.checkpoint'), true);
+  assert.equal((await checkpointManager.store.checkpoints('checkpoint-task'))[0].stepId, 'S3-module-a');
+  assert.equal((await checkpointManager.store.listMemories('checkpoint-task', { limit: 20 }))
+    .some((item) => /完成模块 A 修改/.test(item.content)), true);
+  for (let i = 0; i < 20; i += 1) {
+    if ((await checkpointManager.events('checkpoint-task')).some((event) => event.type === 'context.progressive_compaction.completed')) break;
+    await delay(10);
+  }
+  assert.equal((await checkpointManager.events('checkpoint-task')).some((event) => event.type === 'context.progressive_compaction.completed'), true);
+  assert.match(checkpointPrompt, /task-checkpoint/);
+  await checkpointManager.close();
+
+  const compressed = buildCompressedTaskContext({
+    tokenBudget: 4000,
+    task: {
+      id: 'ctx-task',
+      status: 'running',
+      requirement: '完成大型迁移',
+      checkpoint: { conclusion: '上一轮结论'.repeat(2000), resultRef: '.aafe/tasks/ctx/events.jsonl' },
+      longTask: {
+        latestStepId: 'S20',
+        nextStep: 'S21',
+        remainingSteps: ['S21'],
+        steps: Object.fromEntries(Array.from({ length: 25 }, (_, index) => [`S${index}`, {
+          stepId: `S${index}`,
+          status: 'completed',
+          summary: `完成 ${index}`,
+          changedFiles: [`src/${index}.ts`],
+          artifacts: [{ type: 'log', path: `.aafe/log-${index}.txt` }]
+        }]))
+      }
+    },
+    context: {
+      conversation: { messages: Array.from({ length: 20 }, (_, index) => ({ role: 'user', content: `消息 ${index} ${'x'.repeat(3000)}` })) },
+      attachments: [{ filename: 'big.log', content: '日志'.repeat(5000) }],
+      acceptanceCriteria: ['验收 A']
+    },
+    snapshot: {
+      version: 1,
+      status: 'running',
+      completedSteps: ['S1'],
+      pendingSteps: ['S21'],
+      blockers: [],
+      touchedFiles: ['src/a.ts'],
+      relevantFiles: ['src/b.ts'],
+      lastResult: '结果'.repeat(3000)
+    },
+    memories: [{ id: 'm1', memoryType: 'constraint', content: '必须保留公共 API 行为', importance: 1, updatedAt: '2026-01-01T00:00:00.000Z' }]
+  });
+  assert.equal(compressed.L1.longTask.latestStepId, 'S20');
+  assert.equal(compressed.L1.acceptanceCriteria.includes('验收 A'), true);
+  assert.equal(compressed.L2.messages.length <= 6, true);
+  assert.equal(compressed.L3.resultRef, '.aafe/tasks/ctx/events.jsonl');
+  assert.equal(compressed.L3.memories[0].content, '必须保留公共 API 行为');
+  assert.equal(compressed.budget.estimatedTokens <= compressed.budget.packageBudget * 1.2, true);
 } finally {
   await rm(fixture, { recursive: true, force: true });
 }

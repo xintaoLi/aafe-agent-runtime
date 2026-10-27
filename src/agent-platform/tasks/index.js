@@ -27,6 +27,10 @@ export {
 } from './workspaceRepoEnv.js';
 export { TaskScheduler } from './TaskScheduler.js';
 export { TaskStore, createTaskId } from './TaskStore.js';
+export { compileTaskMemory, taskMemoryToRecords } from './TaskStateCompiler.js';
+export { retrieveContextMemories, scoreMemory } from './MemoryRetriever.js';
+export { runProgressiveCompaction } from './ProgressiveCompactor.js';
+export { compressDeterministic } from './DeterministicCompressor.js';
 export { TASK_SNAPSHOT_SCHEMA_VERSION, createTaskSnapshot, applyTaskSnapshotPatch } from './TaskSnapshot.js';
 export { TASK_STORE_METHODS, assertTaskStoreContract } from './TaskStoreContract.js';
 export { SqliteTaskStore, migrateTaskStore } from './SqliteTaskStore.js';

@@ -19,6 +19,23 @@ assert.equal(created.status, 'created');
 await sqlite.transition('sql-task', 'queued');
 await sqlite.transition('sql-task', 'running');
 await sqlite.patchSnapshot('sql-task', { appendPendingSteps: ['test'] });
+await sqlite.recordCheckpoint('sql-task', {
+  stepId: 'S1',
+  status: 'completed',
+  summary: 'sqlite checkpoint',
+  changedFiles: ['src/a.js'],
+  verification: { unit: 'passed' }
+});
+await sqlite.recordMemory('sql-task', {
+  stepId: 'S1',
+  memoryType: 'test_evidence',
+  content: 'unit passed',
+  sourceEventIds: ['event-1'],
+  tokenEstimate: 4,
+  importance: 0.8
+});
+assert.equal((await sqlite.checkpoints('sql-task'))[0].checkpoint.summary, 'sqlite checkpoint');
+assert.equal((await sqlite.listMemories('sql-task', { types: ['test_evidence'] }))[0].content, 'unit passed');
 await sqlite.transition('sql-task', 'completed', { result: { text: 'done' } });
 assert.equal((await sqlite.getSnapshot('sql-task')).lastResult, 'done');
 assert.equal((await sqlite.list({ statuses: ['completed'] })).length, 1);

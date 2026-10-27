@@ -87,6 +87,34 @@ function fakeSpawn(lines, { fail = false } = {}) {
   };
 }
 
+function delayedSpawn({ initDelay = 0, resultDelay = 30, noOutput = false } = {}) {
+  const signals = [];
+  const spawn = (command, args, options) => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.stdin = new EventEmitter();
+    child.stdin.end = (data) => { child.prompt = String(data); };
+    child.pid = null;
+    child.kill = (signal) => { signals.push(signal); child.emit('close', signal === 'SIGTERM' ? 143 : 137); };
+    delayedSpawn.last = { command, args, options, child, signals };
+    if (!noOutput) {
+      setTimeout(() => child.stdout.emit('data', Buffer.from(JSON.stringify({
+        type: 'system', subtype: 'init', session_id: session
+      }) + '\n')), initDelay);
+      setTimeout(() => {
+        child.stdout.emit('data', Buffer.from(JSON.stringify({
+          type: 'result', subtype: 'success', is_error: false, result: '慢任务完成', session_id: session
+        }) + '\n'));
+        child.emit('close', 0);
+      }, resultDelay);
+    }
+    return child;
+  };
+  spawn.signals = signals;
+  return spawn;
+}
+
 const runtime = new CursorCliBridgeRuntime({
   spawnProcess: fakeSpawn([
     JSON.stringify({ type: 'system', subtype: 'init', session_id: session, model: 'Composer' }),
@@ -129,6 +157,28 @@ assert.equal(fakeSpawn.last.args.at(-1), '再确认一次');
 
 const missing = new CursorCliBridgeRuntime({ spawnProcess: fakeSpawn([], { fail: true }) });
 await assert.rejects(missing.run({ id: 'task-2' }, 'hi', { cwd: '/repo', mode: 'local' }), /cursor-cli-not-found/);
+
+const slowEvents = [];
+const slowRuntime = new CursorCliBridgeRuntime({
+  spawnProcess: delayedSpawn({ resultDelay: 30 }),
+  onEvent: (event) => slowEvents.push(event)
+});
+const slow = await slowRuntime.run({ id: 'task-slow' }, 'long work', {
+  cwd: '/repo',
+  mode: 'local',
+  cursor: { timeoutMs: 10, firstEventTimeoutMs: 100, stallTimeoutMs: 100 }
+});
+assert.equal(slow.status, 'finished');
+assert.equal(delayedSpawn.last.signals.length, 0);
+assert.equal(slowEvents.some((event) => event.type === 'cursor.timeout.warning'), true);
+
+const silent = new CursorCliBridgeRuntime({ spawnProcess: delayedSpawn({ noOutput: true }) });
+await assert.rejects(silent.run({ id: 'task-silent' }, 'silent work', {
+  cwd: '/repo',
+  mode: 'local',
+  cursor: { timeoutMs: 100, firstEventTimeoutMs: 10, stallTimeoutMs: 100 }
+}), /cursor-cli-first-event-timeout/);
+assert.deepEqual(delayedSpawn.last.signals, ['SIGTERM']);
 
 let sdkOpened = false;
 const routed = createTaskRuntime('cursor', {

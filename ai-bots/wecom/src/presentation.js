@@ -25,6 +25,7 @@ export const TASK_RESULT_LABELS = Object.freeze({
   blocked: '等待补充 / 确认',
   waiting_user: '等待补充信息',
   waiting_approval: '等待操作授权',
+  paused: '已暂停，可继续',
   partially_blocked: '部分受阻，继续执行',
   running_with_assumptions: '使用安全默认值执行',
   failed: '执行失败',
@@ -49,7 +50,7 @@ export function buildTaskPresentation(task = {}, event = {}) {
   // Blocked task.error often duplicates result.text. A different verification
   // failure must remain visible even if the Agent claimed success.
   const issue = error && error !== rawText && error !== summary ? error : '';
-  const question = !infrastructure && ['blocked', 'waiting_user', 'waiting_approval'].includes(status)
+  const question = !infrastructure && ['blocked', 'waiting_user', 'waiting_approval', 'paused'].includes(status)
     ? remaining.find((step) => /请提供|请补充|请确认|是否|需要你|please (?:provide|confirm)/i.test(step))
       || clean(task.delivery?.gates?.find((gate) => gate.gate === task.delivery?.pendingGate)?.reason)
       || summary.match(/(?:请提供|请补充|请确认)[^\n。！？]*[。！？]?/)?.[0]
@@ -176,7 +177,7 @@ function clean(value) {
 
 function isInfrastructureBlock(blocker, text) {
   return blocker?.type === 'environment'
-    || /^(?:codex|cursor)-(?:mcp-startup-failed|cli-not-found|process-error|invalid-timeout|run-timeout|context-budget-exceeded)|mcp.*(?:startup|initialize|认证|连通性)/i
+    || /^(?:codex|cursor)-(?:mcp-startup-failed|cli-not-found|process-error|invalid-timeout|run-timeout|first-event-timeout|stall-timeout|hard-timeout|context-budget-exceeded)|mcp.*(?:startup|initialize|认证|连通性)/i
       .test(String(text ?? '').trim());
 }
 

@@ -68,7 +68,7 @@ const CONTROL_TYPES = new Set([
   'reminder-draft',
   'reminder-error'
 ]);
-const TERMINAL_TASK = new Set(['completed', 'failed', 'cancelled', 'blocked', 'waiting_user', 'waiting_approval']);
+const TERMINAL_TASK = new Set(['completed', 'failed', 'cancelled', 'blocked', 'waiting_user', 'waiting_approval', 'paused']);
 
 export async function handleWeComMessage(frame, {
   manager,
@@ -239,7 +239,7 @@ export async function handleWeComMessage(frame, {
   // round trip would cost seconds before a stop can even be attempted.
   if (command.feedbackTask) {
     const target = await manager.get(command.taskId).catch(() => null);
-    if (!target || !canControlTask(target, source) || !['blocked', 'waiting_user', 'waiting_approval'].includes(target.status)
+    if (!target || !canControlTask(target, source) || !['blocked', 'waiting_user', 'waiting_approval', 'paused'].includes(target.status)
       || command.feedbackRevision !== taskFeedbackRevision(target)) {
       pending?.clear(sessionKey);
       const reply = '原任务状态或操作权限已变化。请先查询状态，再明确要继续的任务。';
@@ -665,7 +665,7 @@ export async function handleWeComCard(frame, {
           button_list: [
             { text: '查看状态', style: 1, key: `status:${parsed.value}` },
             { text: '发送可复制结果', style: 1, key: `copy:${parsed.value}` },
-            ...(['completed', 'failed', 'cancelled'].includes(task.status)
+            ...(['completed', 'failed', 'cancelled', 'paused'].includes(task.status)
               ? [] : [{ text: '终止', style: 3, key: `cancel:${parsed.value}` }])
           ]
         });
@@ -696,7 +696,7 @@ export async function handleWeComCard(frame, {
       await pushText(sendText, source, '只有任务发起人可以通过此入口补充执行指令。', logger);
       return { skipped: true, reason: 'not-task-owner' };
     }
-    if (!['blocked', 'waiting_user', 'waiting_approval'].includes(task.status)) {
+    if (!['blocked', 'waiting_user', 'waiting_approval', 'paused'].includes(task.status)) {
       const text = Boolean(supportsTemplateCard?.())
         ? '任务状态已变化，请点击「查看状态」。'
         : `任务状态已变化，请发送 \`状态 ${parsed.value}\``;

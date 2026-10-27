@@ -81,6 +81,8 @@ const ALIAS = Object.freeze({
   已超时: 'failed',
   blocked: 'blocked',
   被阻塞: 'blocked',
+  paused: 'paused',
+  已暂停: 'paused',
   waiting_user: 'waiting_user',
   waiting_approval: 'waiting_approval',
   partially_blocked: 'partially_blocked',
@@ -98,7 +100,7 @@ export function resolveAgentUiStatus({ status, transcript = [], finished = false
   if (finished || isTerminalUiStatus(aliased)) {
     if (aliased === 'canceled') return 'canceled';
     if (aliased === 'failed') return 'failed';
-    if (['blocked', 'waiting_user', 'waiting_approval'].includes(aliased)) return aliased;
+    if (['blocked', 'waiting_user', 'waiting_approval', 'paused'].includes(aliased)) return aliased;
     if (aliased === 'completed') return 'completed';
     if (aliased === 'canceling') return 'canceling';
     return aliased && isTerminalUiStatus(aliased) ? aliased : 'completed';
@@ -437,7 +439,7 @@ function isStall(detail, footer) {
 }
 
 function isTerminalUiStatus(status) {
-  return ['completed', 'canceled', 'failed', 'blocked', 'waiting_user', 'waiting_approval'].includes(status);
+  return ['completed', 'canceled', 'failed', 'blocked', 'waiting_user', 'waiting_approval', 'paused'].includes(status);
 }
 
 function hasToolStep(transcript = []) {

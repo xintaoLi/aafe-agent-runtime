@@ -272,7 +272,9 @@ try {
   await manager.store.transition(done.id, 'running');
   const recovered = await manager.recover();
   await Promise.all(recovered.map((entry) => entry.promise));
-  assert.equal((await manager.get(done.id)).error, 'task-interrupted:process-restart');
+  const pausedAfterRecover = await manager.get(done.id);
+  assert.equal(pausedAfterRecover.status, 'paused');
+  assert.equal(pausedAfterRecover.error, 'task-paused:process-restart');
   assert.equal(managerState.calls.length, 2);
   const disabled = await manager.store.create({ id: 'task-other-provider', provider: 'cursor', status: 'created', source: { type: 'wecom' } });
   manager.enabledProvider = 'codex';
