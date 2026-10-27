@@ -41,6 +41,12 @@ import {
   resolveWorkspaceRepoEnv
 } from './workspaceRepoEnv.js';
 import { discoverLocalMockE2e } from '../../testing/e2e/localMock.js';
+import {
+  COMPLETION_GATE_PROMPT,
+  MAX_COMPLETION_REPAIR_ROUNDS,
+  assessTaskCompletion,
+  renderCompletionRepairFollowUp
+} from './completionGate.js';
 
 /**
  * AAFE's business state owner. The selected runtime (Cursor, or the reserved
@@ -673,6 +679,26 @@ export class TaskManager {
     });
 
     const context = await this.store.getContext(taskId);
+    const completion = assessTaskCompletion(result.text);
+    const repairRounds = Number(task.completionGate?.rounds ?? task.visualAlign?.rounds ?? 0);
+    if (['finished', 'completed'].includes(result.status) && completion.applies) {
+      if (completion.action === 'continue' && repairRounds < MAX_COMPLETION_REPAIR_ROUNDS) {
+        context.pendingFollowUps = [...(context.pendingFollowUps ?? []), {
+          text: renderCompletionRepairFollowUp(completion),
+          automatic: true
+        }];
+        await this.store.replaceContext(taskId, context);
+        task = await this.store.update(taskId, {
+          completionGate: { rounds: repairRounds + 1, kind: completion.kind, reason: completion.reason, gaps: completion.gaps }
+        });
+      } else if (completion.action === 'blocked' || completion.action === 'continue') {
+        result = {
+          ...result,
+          status: 'blocked',
+          text: `任务完成判定未通过，本轮不记为成功。${completion.reason}${completion.gaps.length ? `\n${completion.gaps.join('\n')}` : ''}\n\n${result.text}`
+        };
+      }
+    }
     const pending = context.pendingFollowUps ?? [];
     const canFollow = pending.length > 0
       && result.status !== 'cancelled'
@@ -993,6 +1019,7 @@ export function buildTaskPrompt(task, context, lease = null, extras = {}) {
     'Task-specific context:',
     JSON.stringify(compactTaskContext(context), null, 2),
     '',
+    readOnly ? null : COMPLETION_GATE_PROMPT,
     'Preserve existing behavior and unrelated user changes. Run focused verification and report the result.'
   ].filter(Boolean).join('\n');
 }

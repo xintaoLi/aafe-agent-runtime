@@ -190,7 +190,7 @@ const weeklyHandled = await handleWeComMessage(frame('@机器人 每周五上午
 });
 assert.equal(weeklyHandled.action.type, 'reminder-create');
 assert.match(weeklyHandled.reply, /每周五 10:00/);
-assert.match(weeklyHandled.reply, /2026-10-23 10:00/);
+assert.match(weeklyHandled.reply, new RegExp(formatZoned(nextFire(weekly.draft.schedule, Date.now()))));
 const saved = JSON.parse(await readFile(file, 'utf8'));
 saved.items.push({
   id: 'Rexternal',

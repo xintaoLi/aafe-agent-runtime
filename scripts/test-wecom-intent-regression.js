@@ -200,6 +200,22 @@ assert.equal(resumed.action.task.id, brokenId);
 assert.equal(broken.tasks.length, 1);
 assert.match(resumed.action.message, /v1版本已封板/);
 assert.doesNotMatch(String(resumed.reply ?? ''), /会话协调暂时未能完成/);
+const migration = fixture({ routing: 'agent', analyzer: forbiddenAnalyzer,
+  agentRouter: async () => { throw new Error('cursor-route-unavailable'); } });
+assert.equal((await migration.send('做：AINative 迁移')).action.type, 'created');
+const migrationId = migration.tasks[0].id;
+migration.tasks[0].status = 'completed';
+migration.tasks[0].updatedAt = new Date().toISOString();
+const migrationText = '现在可以实施具体的功能迁移了，注意：尽量将所有功能都在 v3 目录内，最终期望的目标是 v2 版本可以全部删除；因为迁移工作量非常大，这里可以制定逐步的实现计划，然后按照计划逐步实现；';
+const migrationStep = await migration.send(migrationText);
+assert.equal(migrationStep.action.type, 'continue');
+assert.equal(migrationStep.action.task.id, migrationId);
+assert.equal(migrationStep.action.via, 'target-llm');
+assert.match(migrationStep.action.message, /v3 目录内/);
+assert.match(migrationStep.action.message, /v2 版本可以全部删除/);
+assert.match(migrationStep.action.message, /逐步实现/);
+assert.equal(migration.tasks.length, 1);
+assert.doesNotMatch(String(migrationStep.reply ?? ''), /会话协调暂时未能完成/);
 const planCalls = [];
 const plan = fixture({ routing: 'agent', analyzer: forbiddenAnalyzer,
   agentRouter: async (input) => {

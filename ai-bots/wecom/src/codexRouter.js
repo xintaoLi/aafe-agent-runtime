@@ -28,7 +28,7 @@ import { CodexTaskRuntime } from '../../../src/agent-platform/runtime/CodexTaskR
 import { redactDisplayText } from './logger.js';
 import { estimateTokens } from '../../../src/ide-bridge/context/tokens.js';
 import { recordInvocationSafely } from '../../../src/telemetry/index.js';
-import { buildTaskIntentPrompt } from './taskIntent.js';
+import { buildTaskIntentPrompt, recoverIntentDecision } from './taskIntent.js';
 
 // Routing is a bounded, read-only Codex turn, not a local semantic classifier.
 // A fresh temporary cwd and no MCP prevent routing from executing task work.
@@ -56,8 +56,12 @@ export function createCodexTaskRouter(settings = {}, { runtime = new CodexTaskRu
         codex: { ...settings, timeoutMs: Math.min(settings.timeoutMs ?? 60000, 60000), mcpServers: {}, delivery: { enabled: false } }
       });
       if (result.status !== 'completed') throw new Error('codex-route-unavailable');
-      const decision = JSON.parse(result.outcome.summary);
-      if (!['continue', 'create', 'ask'].includes(decision?.action)) throw new Error('codex-route-invalid');
+      const latest = latestTaskId ?? candidates[0]?.id ?? null;
+      const decision = recoverIntentDecision(result.outcome?.summary || result.text, {
+        latestTaskId: latest,
+        candidateIds: candidates.map((task) => task.id)
+      });
+      if (!decision || !['continue', 'create', 'ask'].includes(decision.action)) throw new Error('codex-route-invalid');
       if (decision.action === 'continue' && !candidates.some((task) => task.id === decision.taskId)) throw new Error('codex-route-invalid-target');
       if (decision.action === 'ask' && (typeof decision.question !== 'string' || !decision.question.trim())) throw new Error('codex-route-invalid-question');
       await recordInvocationSafely(metricStore, { source: 'wecom', provider: 'codex', model: settings.model,

@@ -26,7 +26,7 @@ import { CursorCliBridgeRuntime } from '../../../src/agent-platform/runtime/Curs
 import { redactDisplayText } from './logger.js';
 import { estimateTokens } from '../../../src/ide-bridge/context/tokens.js';
 import { recordInvocationSafely } from '../../../src/telemetry/index.js';
-import { buildTaskIntentPrompt } from './taskIntent.js';
+import { buildTaskIntentPrompt, recoverIntentDecision } from './taskIntent.js';
 
 /**
  * Bounded read-only Cursor CLI turn used only when several tasks could own a
@@ -56,8 +56,12 @@ export function createCursorCliTaskRouter(settings = {}, { runtime = new CursorC
         cursor: { ...settings, timeoutMs: Math.min(settings.timeoutMs ?? 60000, 60000) }
       });
       if (result.status !== 'finished') throw new Error('cursor-route-unavailable');
-      const decision = parseRouteDecision(result.text);
-      if (!['continue', 'create', 'ask'].includes(decision?.action)) throw new Error('cursor-route-invalid');
+      const latest = latestTaskId ?? candidates[0]?.id ?? null;
+      const decision = recoverIntentDecision(result.text, {
+        latestTaskId: latest,
+        candidateIds: candidates.map((task) => task.id)
+      });
+      if (!decision || !['continue', 'create', 'ask'].includes(decision.action)) throw new Error('cursor-route-invalid');
       if (decision.action === 'continue' && !candidates.some((task) => task.id === decision.taskId)) throw new Error('cursor-route-invalid-target');
       if (decision.action === 'ask' && (typeof decision.question !== 'string' || !decision.question.trim())) throw new Error('cursor-route-invalid-question');
       await recordInvocationSafely(metricStore, { source: 'wecom', provider: 'cursor', model: settings.model,

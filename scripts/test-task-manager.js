@@ -31,6 +31,8 @@ import {
   inspectCloudProjectReadiness
 } from '../src/agent-platform/runtime/CloudProjectReadiness.js';
 import { TaskManager, buildE2ePromptSection, buildTaskPrompt, resolveConfiguredTaskWorkspace, resolveTaskRuntimeCwd } from '../src/agent-platform/tasks/TaskManager.js';
+import { assessTaskCompletion } from '../src/agent-platform/tasks/completionGate.js';
+import { assessVisualComparison } from '../src/agent-platform/tasks/visualComparison.js';
 import {
   buildRepoAuthPromptSection,
   resolveWorkspaceRepoAuth,
@@ -1115,6 +1117,144 @@ try {
   // An index entry pointing at a task that is gone must not resurrect it.
   await rm(path.join(fixture, 'indexed', '.aafe', 'tasks', 'idx-c'), { recursive: true, force: true });
   assert.deepEqual((await indexed.list({ userId: 'ann' })).map((t) => t.id), ['idx-a']);
+
+  // --- UI comparison claims do not complete until a verify pass signs off --
+  const unsigned = assessVisualComparison('M2 已落地。test:ui 7/7 通过。V2|V3 检索对照截图。');
+  assert.equal(unsigned.applies, true);
+  assert.equal(unsigned.aligned, false);
+  assert.equal(unsigned.reason, 'ui-compare-unsigned');
+  const genericNeedsWork = assessTaskCompletion('后端接口和前端页面已处理。\ncompletion-check: needs-work\n仍有权限回归未补。');
+  assert.equal(genericNeedsWork.applies, true);
+  assert.equal(genericNeedsWork.action, 'continue');
+  assert.equal(genericNeedsWork.kind, 'explicit-needs-work');
+  const genericBlocked = assessTaskCompletion('回归环境缺少必要凭据。\ncompletion-check: blocked');
+  assert.equal(genericBlocked.action, 'blocked');
+  const gapped = assessVisualComparison('设计稿和实现截图对照。\n观感仍有差距：主按钮位置不对。\nvisual-compare: aligned');
+  assert.equal(gapped.aligned, false);
+  assert.equal(gapped.reason, 'ui-visual-gap');
+  assert.equal(assessVisualComparison('done').applies, false);
+  assert.equal(assessVisualComparison('登录已修复，截图见附件。').applies, false);
+  const prompt = buildTaskPrompt(
+    { id: 'visual-prompt', requirement: '对齐界面', provider: 'cursor' },
+    { intent: { kind: 'agent' } }
+  );
+  assert.match(prompt, /visual-compare: aligned/);
+  assert.match(prompt, /completion-check: passed/);
+  assert.match(prompt, /TAPD parent stories with child tickets/);
+  assert.doesNotMatch(prompt, /V2 and V3|只改 v3/);
+
+  const prompts = [];
+  let visualRuns = 0;
+  const visualRuntime = {
+    async run(_task, prompt) {
+      visualRuns += 1;
+      prompts.push(String(prompt));
+      return {
+        agentId: 'agent-visual',
+        runId: `run-visual-${visualRuns}`,
+        status: 'finished',
+        text: visualRuns === 1
+          ? '登录页已落地。设计稿与实现截图对照。\n观感仍有差距：主按钮位置不对。'
+          : '设计稿与实现截图已复核。\nvisual-compare: aligned',
+        git: {}
+      };
+    },
+    async recover() { return { status: 'finished', text: 'x' }; },
+    async cancel() { return { cancelled: true }; },
+    async close() {},
+    async closeAll() {}
+  };
+  const visualManager = new TaskManager({
+    root: path.join(fixture, 'visual-align'),
+    runtime: visualRuntime,
+    validateProjectRuntime: false
+  });
+  await visualManager.create({ id: 'visual-task', requirement: '按设计稿对齐界面' });
+  const firstVisual = await visualManager.start('visual-task');
+  assert.equal(firstVisual.status, 'waiting');
+  assert.equal(firstVisual.completionGate.rounds, 1);
+  let visualSettled = firstVisual;
+  for (let i = 0; i < 50 && visualSettled.status !== 'completed'; i += 1) {
+    await delay(20);
+    visualSettled = await visualManager.store.get('visual-task');
+  }
+  assert.equal(visualSettled.status, 'completed');
+  assert.equal(visualRuns, 2);
+  assert.match(prompts[1], /三个子 Agent/);
+  assert.match(prompts[1], /对照基线/);
+  assert.match(prompts[1], /观感仍有差距/);
+  assert.doesNotMatch(prompts[1], /只改 v3/);
+  await visualManager.close();
+
+  let blockedRuns = 0;
+  const blockedRuntime = {
+    async run() {
+      blockedRuns += 1;
+      return {
+        agentId: 'agent-blocked',
+        runId: `run-blocked-${blockedRuns}`,
+        status: 'finished',
+        text: '改前和改后截图对照。已落地。UI 测试通过。\n观感仍有差距。',
+        git: {}
+      };
+    },
+    async recover() { return { status: 'finished', text: 'x' }; },
+    async cancel() { return { cancelled: true }; },
+    async close() {},
+    async closeAll() {}
+  };
+  const blockedManager = new TaskManager({
+    root: path.join(fixture, 'visual-blocked'),
+    runtime: blockedRuntime,
+    validateProjectRuntime: false
+  });
+  await blockedManager.create({ id: 'visual-blocked', requirement: '对照截图' });
+  await blockedManager.start('visual-blocked');
+  let blocked = await blockedManager.store.get('visual-blocked');
+  for (let i = 0; i < 50 && blocked.status !== 'blocked'; i += 1) {
+    await delay(20);
+    blocked = await blockedManager.store.get('visual-blocked');
+  }
+  assert.equal(blocked.status, 'blocked');
+  assert.equal(blockedRuns, 3);
+  assert.match(blocked.result.text, /不记为成功/);
+  await blockedManager.close();
+
+  let genericRuns = 0;
+  const genericRuntime = {
+    async run(_task, prompt) {
+      genericRuns += 1;
+      return {
+        agentId: 'agent-generic',
+        runId: `run-generic-${genericRuns}`,
+        status: 'finished',
+        text: genericRuns === 1
+          ? '父单子任务已处理一部分。\ncompletion-check: needs-work\n仍有权限回归未补。'
+          : `已补齐权限回归。\n${String(prompt).includes('验收清单') ? 'completion-check: passed' : 'completion-check: needs-work'}`,
+        git: {}
+      };
+    },
+    async recover() { return { status: 'finished', text: 'x' }; },
+    async cancel() { return { cancelled: true }; },
+    async close() {},
+    async closeAll() {}
+  };
+  const genericManager = new TaskManager({
+    root: path.join(fixture, 'completion-generic'),
+    runtime: genericRuntime,
+    validateProjectRuntime: false
+  });
+  await genericManager.create({ id: 'generic-task', requirement: '完成父单下多个子任务' });
+  const firstGeneric = await genericManager.start('generic-task');
+  assert.equal(firstGeneric.status, 'waiting');
+  let genericSettled = firstGeneric;
+  for (let i = 0; i < 50 && genericSettled.status !== 'completed'; i += 1) {
+    await delay(20);
+    genericSettled = await genericManager.store.get('generic-task');
+  }
+  assert.equal(genericSettled.status, 'completed');
+  assert.equal(genericRuns, 2);
+  await genericManager.close();
 } finally {
   await rm(fixture, { recursive: true, force: true });
 }

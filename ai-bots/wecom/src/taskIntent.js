@@ -71,6 +71,47 @@ function planLines(value, limit) {
   return list.map((item) => String(item ?? '').trim()).filter(Boolean).slice(0, limit);
 }
 
+function parseIntentObject(text) {
+  const raw = String(text ?? '').trim();
+  if (!raw) return null;
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const body = fenced ? fenced[1] : raw;
+  const start = body.indexOf('{');
+  const end = body.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    return JSON.parse(body.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The coordinator often answers with a plan instead of the exact action enum.
+ * A latest task still receives that answer; only a missing target with no
+ * conversation to continue is a failure.
+ */
+export function recoverIntentDecision(text, { latestTaskId = null, candidateIds = [] } = {}) {
+  const parsed = parseIntentObject(text);
+  const ids = new Set(candidateIds.filter(Boolean));
+  if (parsed && ['continue', 'create', 'ask'].includes(parsed.action)) {
+    if (parsed.action === 'continue' && latestTaskId && (!parsed.taskId || !ids.has(parsed.taskId))) {
+      return { ...parsed, taskId: latestTaskId, continuation: parsed.continuation || 'last' };
+    }
+    return parsed;
+  }
+  if (!latestTaskId) return null;
+  const prose = String(text ?? '').replace(/\s+/g, ' ').trim();
+  return {
+    action: 'continue',
+    taskId: latestTaskId,
+    continuation: 'last',
+    intent: prose.slice(0, 280),
+    steps: Array.isArray(parsed?.steps) ? parsed.steps : [],
+    cautions: Array.isArray(parsed?.cautions) ? parsed.cautions : []
+  };
+}
+
 /** Text the implementation turn follows. Empty when the model gave no plan. */
 export function renderIntentPlan(decision = {}) {
   const intent = String(decision.intent ?? '').trim();

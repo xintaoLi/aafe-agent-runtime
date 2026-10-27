@@ -463,20 +463,15 @@ async function routeFreeform(command, anchor, tasks = [], source = {}, context =
       return await applyLlmRoute(decision, {
         text, intent, owned, source, quote: context.quote, manager: context.manager
       });
-    } catch {
-      if (isClearContinuation(text) && owned[0]) {
-        return {
-          type: 'continue',
-          taskId: owned[0].id,
-          message: text,
-          actorRole: 'owner',
-          anchor: 'recent',
-          via: 'continuation-fallback',
-          continuation: 'last',
-          ownerId: owned[0].source?.userId ?? source.userId ?? null
-        };
+    } catch (error) {
+      // A bad target id is a real answer. A failed coordinator is not: the
+      // message still belongs to the latest task, and that task's model is
+      // what should read it.
+      if (error?.message === 'llm-route-invalid-target') {
+        return { type: 'error', message: '会话协调暂时未能完成，本次未执行任何任务。请稍后重试。' };
       }
-      return { type: 'error', message: '会话协调暂时未能完成，本次未执行任何任务。请稍后重试。' };
+      if (owned[0]) return continueOnTask(owned[0], text, source);
+      return { type: 'create', requirement: text, intent };
     }
   }
   if (intent?.source === 'agent-direct') {
@@ -602,6 +597,22 @@ function followUp(anchor, tasks = [], message, source = {}, intent = null) {
   // needs the speaker to point at it.
   if (anchor.foreignActive?.length) return needAnchor(anchor.foreignActive, source);
   return noFollowUpTarget(tasks, source);
+}
+
+function continueOnTask(task, text, source) {
+  return {
+    type: 'continue',
+    taskId: task.id,
+    message: [
+      '这是当前任务的后续消息。请根据它确认意图，列出逐步实现步骤和注意事项，然后在当前任务和当前分支上执行。不要新开任务。',
+      text
+    ].join('\n\n'),
+    actorRole: 'owner',
+    anchor: 'recent',
+    via: 'target-llm',
+    continuation: 'last',
+    ownerId: task.source?.userId ?? source.userId ?? null
+  };
 }
 
 function isClearContinuation(text) {
