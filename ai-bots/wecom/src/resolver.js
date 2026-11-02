@@ -24,7 +24,7 @@ import { parseTapdAssociation } from '../../../src/agent-platform/tasks/tapdPoli
 import { leadingCandidate } from './candidates.js';
 import { isExplicitAnchor, isWarmCompleted, ownedBy, resolveTaskAnchor, WARM_COMPLETED_MS } from './context.js';
 import { isNewWork } from './intent.js';
-import { renderIntentPlan } from './taskIntent.js';
+import { explicitNewTaskEvidence, renderIntentPlan } from './taskIntent.js';
 import { isTerminalStatus } from './session.js';
 import { pickSmalltalkReply } from './smalltalk.js';
 import { fastIntent } from './understand.js';
@@ -44,7 +44,7 @@ export async function resolveWeComAction(command, context, manager) {
   if (command.type === 'error') return command;
 
   if (command.type === 'create') {
-    return createRequirementTask(referencedRequirement(command.requirement, context.quote), context, manager, command.intent, command.provider, command.plan);
+    return createRequirementTask(command.independent ? command.requirement : referencedRequirement(command.requirement, context.quote), context, manager, command.intent, command.provider, command.plan);
   }
 
   if (command.type === 'need-workspace') {
@@ -347,6 +347,8 @@ function resolveCreateWorkspace(context) {
 async function bindImplicitCommand(command, context, manager) {
   const { source } = context;
   if (command.type === 'implicit-route' || command.type === 'implicit-continue') {
+    const text = command.text ?? command.message ?? '';
+    if (explicitNewTaskEvidence(text)) return { type: 'create', requirement: text, intent: command.intent, independent: true };
     // Conversation scope, not owner scope: a quote may point at a task somebody
     // else in the group started. Ownership is applied per anchor kind instead,
     // so an implicit binding still only ever reaches the speaker's own work.
@@ -373,20 +375,15 @@ async function bindImplicitCommand(command, context, manager) {
             latestTaskId: owned[0]?.id ?? anchor.task?.id ?? null,
             boundTaskId: null
           });
-          const routed = await applyLlmRoute({
-            ...decision,
-            action: 'continue',
-            taskId: decision?.taskId || owned[0]?.id || anchor.task?.id,
-            continuation: 'last'
-          }, {
+          const routed = await applyLlmRoute(decision, {
             text: command.message,
             intent: command.intent,
             owned: anchor.task && !owned.some((task) => task.id === anchor.task.id) ? [anchor.task, ...owned] : owned,
             source,
             quote: context.quote,
-            manager: context.manager
+            manager
           });
-          if (routed.type === 'continue') return routed;
+          return routed;
         } catch {
           // The plan step is optional for an explicit continuation. Losing the
           // planner must not drop the instruction.
@@ -417,70 +414,40 @@ async function routeFreeform(command, anchor, tasks = [], source = {}, context =
   const intent = command.intent ?? null;
   const prefer = intentPreference(intent) ?? command.prefer ?? 'work';
   const text = command.text;
-  if (anchor.kind === 'missing') {
-    return { type: 'error', message: `找不到任务 ${anchor.taskId}` };
+  // Explicit separation applies before quote resolution or recency, including
+  // corrections that quote the very conversation the user wants to leave.
+  if (explicitNewTaskEvidence(text)) {
+    return { type: 'create', requirement: text, intent, independent: true };
   }
-  // Naming several tasks is as deliberate as naming one, so it is answered
-  // before any wording heuristic gets to reinterpret the message.
-  if (anchor.kind === 'multiple') return multipleTargets(anchor.candidates, source);
-  // Naming or quoting a task is a deliberate act, so it outranks any wording
-  // heuristic. Starting separate work while pointing at an old task is what
-  // `做：<需求>` is for.
-  if (isExplicitAnchor(anchor) && intent?.source === 'agent-direct' && context.agentRouter) {
+  if (intent?.source === 'agent-direct' && context.agentRouter) {
     const owned = tasks.filter((task) => ownedBy(task, source) && task.status !== 'cancelled');
-    const subject = owned.some((task) => task.id === anchor.task.id) ? owned : [anchor.task, ...owned];
+    const explicit = isExplicitAnchor(anchor);
+    const subject = explicit && !owned.some((task) => task.id === anchor.task.id)
+      ? [anchor.task, ...owned] : owned;
     try {
       const decision = await context.agentRouter({
         text,
         tasks: subject,
         quote: context.quote,
-        latestTaskId: anchor.task.id,
-        boundTaskId: anchor.task.id
+        latestTaskId: explicit ? anchor.task.id : owned[0]?.id ?? null,
+        boundTaskId: explicit ? anchor.task.id : null
       });
-      return await applyLlmRoute({
-        ...decision,
-        action: 'continue',
-        taskId: anchor.task.id,
-        continuation: 'quoted'
-      }, {
+      return await applyLlmRoute(decision, {
         text, intent, owned: subject, source, quote: context.quote, manager: context.manager
       });
     } catch {
-      return continueAnchor(anchor, text);
+      return { type: 'error', message: '暂时未能识别这条消息属于哪个任务，本次未执行任何操作，请稍后重试。' };
     }
   }
+  if (anchor.kind === 'missing') return { type: 'error', message: `找不到任务 ${anchor.taskId}` };
+  if (anchor.kind === 'multiple') return multipleTargets(anchor.candidates, source);
   if (isExplicitAnchor(anchor)) return continueAnchor(anchor, text);
-  if (intent?.source === 'agent-direct' && context.agentRouter) {
-    const owned = tasks.filter((task) => ownedBy(task, source) && task.status !== 'cancelled');
-    try {
-      const decision = await context.agentRouter({
-        text,
-        tasks: owned,
-        quote: context.quote,
-        latestTaskId: owned[0]?.id ?? null,
-        boundTaskId: null
-      });
-      return await applyLlmRoute(decision, {
-        text, intent, owned, source, quote: context.quote, manager: context.manager
-      });
-    } catch (error) {
-      // A bad target id is a real answer. A failed coordinator is not: the
-      // message still belongs to the latest task, and that task's model is
-      // what should read it.
-      if (error?.message === 'llm-route-invalid-target') {
-        return { type: 'error', message: '会话协调暂时未能完成，本次未执行任何任务。请稍后重试。' };
-      }
-      if (owned[0]) return continueOnTask(owned[0], text, source);
-      return { type: 'create', requirement: text, intent };
-    }
-  }
   if (intent?.source === 'agent-direct') {
-    // Only identity, explicit references and session scope are decided here.
-    // Whether this is analysis, implementation or clarification is Codex's job.
-    const gated = anchorGate(anchor, source);
-    if (gated) return gated;
-    if (anchor.task) return continueAnchor(anchor, text);
-    return { type: 'create', requirement: text, intent };
+    // Without a semantic router, do not attach free-form work to a recent task.
+    if (tasks.some((task) => ownedBy(task, source))) {
+      return { type: 'error', message: '暂时未能识别这条消息属于哪个任务，本次未执行任何操作，请稍后重试。' };
+    }
+    return { type: 'create', requirement: text, intent, independent: true };
   }
   if (prefer === 'new' || (prefer !== 'follow' && isNewWork(text))) {
     // A classifier that labels the decision as "code" would otherwise start a
@@ -599,37 +566,9 @@ function followUp(anchor, tasks = [], message, source = {}, intent = null) {
   return noFollowUpTarget(tasks, source);
 }
 
-function continueOnTask(task, text, source) {
-  return {
-    type: 'continue',
-    taskId: task.id,
-    message: [
-      '这是当前任务的后续消息。请根据它确认意图，列出逐步实现步骤和注意事项，然后在当前任务和当前分支上执行。不要新开任务。',
-      text
-    ].join('\n\n'),
-    actorRole: 'owner',
-    anchor: 'recent',
-    via: 'target-llm',
-    continuation: 'last',
-    ownerId: task.source?.userId ?? source.userId ?? null
-  };
-}
-
-function isClearContinuation(text) {
-  const body = String(text ?? '').trim();
-  return /^继续执行(?:任务)?(?:\s*[:：]|$)/.test(body)
-    || /^继续\s*[:：]/.test(body)
-    || /继续执行下一步|继续下一步/.test(body);
-}
-
 async function applyLlmRoute(decision, { text, intent, owned, source, quote, manager }) {
-  if (decision && decision.action !== 'create' && decision.action !== 'ask' && owned[0]
-    && !decision.taskId
-    && (decision.action === 'continue' || !decision.action || isClearContinuation(text))) {
-    decision = { ...decision, action: 'continue', taskId: owned[0].id, continuation: decision.continuation || 'last' };
-  }
   const plan = renderIntentPlan(decision);
-  if (decision?.action === 'create') return { type: 'create', requirement: text, intent, ...(plan ? { plan } : {}) };
+  if (decision?.action === 'create') return { type: 'create', requirement: text, intent, independent: true, ...(plan ? { plan } : {}) };
   if (decision?.action === 'ask' && typeof decision.question === 'string' && decision.question.trim()) {
     return { type: 'error', agentRouteQuestion: true, message: decision.question };
   }

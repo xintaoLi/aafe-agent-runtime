@@ -109,6 +109,10 @@ npx aafe update --dry-run
 
 `aafe update` 会刷新生成物，并保留项目自有知识：`.aafe/runtime/project.md`、`.aafe/runtime/project-skills/**`、`.aafe/runtime/rules/**`、`.aafe/memory/**`（由 `memory.path` 指定）。
 
+UI/UX 设计能力随 `aafe init` / `aafe update` 安装在 `.aafe/runtime/ui-design/`。Skill Index 在新页面设计、视觉改版、设计稿还原、交互设计等任务中路由到 `app-design-orchestrator/SKILL.md`，再按需加载研究、交互架构、设计系统、原生适配、实现和视觉验收六个技能。普通 UI 代码定位不加载整包。
+
+可以直接说「按当前 Runtime 的 UI 设计技能优化这个页面，沿用现有组件和主题，并验证关键状态」，或指定「读取 `.aafe/runtime/ui-design/app-design-orchestrator/SKILL.md`，为这个新应用设计核心流程与视觉系统」。技能支持 Web/H5 和移动应用；外部设计技能无需额外安装。实际设计研究时核实最新官方规范，项目长期决策保存在已有 DESIGN.md、Token 或项目自有知识中。
+
 ### 破坏性变更清单
 
 

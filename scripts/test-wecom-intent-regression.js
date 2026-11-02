@@ -26,6 +26,7 @@ import { createPendingStore } from '../ai-bots/wecom/src/pending.js';
 import { createWorkspaceStore } from '../ai-bots/wecom/src/workspace.js';
 import { sessionKeyFromSource, sourceFromFrame } from '../ai-bots/wecom/src/session.js';
 import { createCodexTaskRouter } from '../ai-bots/wecom/src/codexRouter.js';
+import { explicitNewTaskEvidence, recoverIntentDecision } from '../ai-bots/wecom/src/taskIntent.js';
 import { analyzeWeComIntent } from '../ai-bots/wecom/src/intent.js';
 
 // The user's three messages, as seen in the incident (never execute this PR).
@@ -208,14 +209,10 @@ migration.tasks[0].status = 'completed';
 migration.tasks[0].updatedAt = new Date().toISOString();
 const migrationText = '现在可以实施具体的功能迁移了，注意：尽量将所有功能都在 v3 目录内，最终期望的目标是 v2 版本可以全部删除；因为迁移工作量非常大，这里可以制定逐步的实现计划，然后按照计划逐步实现；';
 const migrationStep = await migration.send(migrationText);
-assert.equal(migrationStep.action.type, 'continue');
-assert.equal(migrationStep.action.task.id, migrationId);
-assert.equal(migrationStep.action.via, 'target-llm');
-assert.match(migrationStep.action.message, /v3 目录内/);
-assert.match(migrationStep.action.message, /v2 版本可以全部删除/);
-assert.match(migrationStep.action.message, /逐步实现/);
+assert.equal(migrationStep.action.type, 'error');
+assert.equal(migration.continued.length, 0);
 assert.equal(migration.tasks.length, 1);
-assert.doesNotMatch(String(migrationStep.reply ?? ''), /会话协调暂时未能完成/);
+assert.match(migrationStep.reply, /未执行任何操作/);
 const planCalls = [];
 const plan = fixture({ routing: 'agent', analyzer: forbiddenAnalyzer,
   agentRouter: async (input) => {
@@ -322,3 +319,71 @@ const router = createCodexTaskRouter({ apiKey: 'fixture-secret', mcpServers: { i
 assert.equal((await router({ text: '实现这个需求', tasks: [{ id: 'candidate-1', status: 'blocked' }] })).taskId, 'candidate-1');
 assert.equal(routingRuns, 1);
 console.log('Codex multi-task coordination passed (mocked Codex, no model calls)');
+
+// Boundary corrections must beat recency, a quoted task, and a contradictory
+// router. New records carry neither the old request nor its native session.
+for (const wording of [
+  '这是一个单独的新的任务，不要管上下文的任务，新开一个任务：采集配置保存失败时补充错误提示',
+  '这是另一个需求，单独处理：采集配置保存失败时补充错误提示',
+  '你又接错任务了，不要再接到上一单：采集配置保存失败时补充错误提示'
+]) {
+  let calls = 0;
+  const isolated = fixture({ routing: 'agent', agentRouter: async (input) => {
+    calls++;
+    return { action: 'continue', taskId: input.latestTaskId };
+  } });
+  await isolated.send('做：ESC 应逐层关闭，仅分析不实现');
+  const old = isolated.tasks[0];
+  old.codex = { agentId: 'old-native-thread' };
+  old.cursor = { agentId: 'old-cursor-session' };
+  const result = await isolated.send(wording + '\nhttps://tapd.woa.com/tapd_fe/10158081/story/detail/1010158081139521613', 'intent-test', {
+    quote: { msgtype: 'text', text: { content: `对话 ID：${old.id} ESC 应逐层关闭` } }
+  });
+  assert.equal(result.action.type, 'created');
+  const freshTask = isolated.tasks[1];
+  assert.notEqual(freshTask.id, old.id);
+  assert.doesNotMatch(freshTask.requirement, /ESC/);
+  assert.equal(freshTask.codex, undefined);
+  assert.equal(freshTask.cursor, undefined);
+  assert.equal(freshTask.context.userRequest, freshTask.requirement);
+  assert.equal(freshTask.context.tapd.association.shortId, '139521613');
+  assert.equal(isolated.continued.length, 0);
+  assert.equal(calls, 0);
+  assert.equal(old.codex.agentId, 'old-native-thread');
+}
+
+// Negations, examples, quoted phrases, and questions must not trigger a local
+// boundary override; the semantic router still decides these relationships.
+for (const text of ['不是新任务，继续刚才的', '不要新开任务，继续修复', '不用新建任务', '不是另一个需求，还是刚才那单', '这个改动影响另一个需求',
+  '如果这是另一个需求该怎么办', '为什么新开一个任务', '说明“这是一个新任务”的意思',
+  '> 新开一个任务\n继续当前工作']) assert.equal(explicitNewTaskEvidence(text), null, text);
+
+const quoteBackground = fixture({ routing: 'agent', agentRouter: async () => ({ action: 'create' }) });
+await quoteBackground.send('做：旧需求');
+const backgroundResult = await quoteBackground.send('参考这个布局，帮我做一个不同用途的页面', 'intent-test', {
+  quote: { msgtype: 'text', text: { content: `对话 ID：${quoteBackground.tasks[0].id}` } }
+});
+assert.equal(backgroundResult.action.type, 'created');
+assert.equal(quoteBackground.continued.length, 0);
+assert.doesNotMatch(quoteBackground.tasks[1].requirement, /对话 ID/);
+
+const pendingBoundary = fixture({ routing: 'agent' });
+pendingBoundary.pending.set(sessionKeyFromSource(sourceFromFrame(frame)), {
+  type: 'need-intent', text: '旧单 ESC 弹层', feedback: ['旧单分析'], attachments: [{ name: 'old-file' }]
+});
+assert.equal((await pendingBoundary.send('这是另一个需求，采集保存失败时显示错误')).action.type, 'created');
+assert.doesNotMatch(pendingBoundary.tasks[0].requirement, /ESC|旧单/);
+assert.deepEqual(pendingBoundary.tasks[0].context.attachments, []);
+
+for (const output of ['', '继续处理最近的任务', '{broken', '{"action":"continue"}',
+  '{"action":"continue","taskId":"foreign"}', '{"action":"ask"}']) {
+  assert.equal(recoverIntentDecision(output, { latestTaskId: 'old', candidateIds: ['old'] }), null);
+}
+assert.equal(recoverIntentDecision('{"action":"continue","taskId":"old"}', { candidateIds: ['old'] }).taskId, 'old');
+for (const output of ['先按照新需求执行', '{"action":"continue","taskId":"unknown"}']) {
+  const invalidRouter = createCodexTaskRouter({}, { runtime: { async run() {
+    return { status: 'completed', outcome: { summary: output } };
+  } } });
+  await assert.rejects(invalidRouter({ text: '处理这个需求', tasks: [{ id: 'old' }] }), /codex-route-unavailable/);
+}
+console.log('Task boundary isolation passed (natural language, quote background, pending reset, malformed routing)');

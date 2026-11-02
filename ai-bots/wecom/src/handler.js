@@ -18,6 +18,7 @@
  * IN THE SOFTWARE.
  */
 
+import { explicitNewTaskEvidence } from './taskIntent.js';
 import { buildCancelledCard, buildTaskCard, buildWorkspaceSwitchedCard, parseCardEvent } from './cards.js';
 import { HELP_TEXT, IDENTITY_TEXT, MEDIA_UNSUPPORTED_TEXT, UNCLEAR_TEXT, greetingText } from './help.js';
 import { analyzeWeComIntent } from './intent.js';
@@ -212,6 +213,8 @@ export async function handleWeComMessage(frame, {
     await stream.push(projectReply, { finish: true });
     return { skipped: false, action: { type: 'project-e2e-init' }, reply: projectReply };
   }
+  // A new request must not absorb a previous clarification's text, media or quote.
+  if (explicitNewTaskEvidence(parsed.text ?? parsed.requirement ?? parsed.message)) pending?.clear(sessionKey);
   const waiting = pending?.get(sessionKey);
   // These are conversational utterances, not transport-level control commands.
   if (agentDirect && parsed.type === 'implicit-continue') {

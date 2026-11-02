@@ -33,6 +33,7 @@ import { dddPointerRuleMdc, dddRuntimeFiles } from './dddRuntimeFiles.js';
 import { patternPointerRuleMdc, patternRuntimeFiles } from './patternRuntimeFiles.js';
 import { sddPointerRuleMdc, sddRuntimeFiles } from './sddRuntimeFiles.js';
 import { memoryDiagnosisRuntimeFiles } from './memoryDiagnosisRuntimeFiles.js';
+import { uiDesignRuntimeFiles } from './uiDesignRuntimeFiles.js';
 import {
   aafeTestFromPrCursorSkill,
   aafeTestFromPrPointerRuleMdc,
@@ -463,6 +464,7 @@ function runtimeFiles(_detection, plan) {
     '.aafe/memory/project-architecture.md': memoryProjectArchitecture(),
     '.aafe/memory/learnings.jsonl': '',
     ...dddRuntimeFiles('.aafe/runtime'),
+    ...uiDesignRuntimeFiles('.aafe/runtime'),
     ...patternRuntimeFiles('.aafe/runtime'),
     ...sddRuntimeFiles('.aafe/runtime'),
     ...memoryDiagnosisRuntimeFiles('.aafe/runtime'),
@@ -841,6 +843,7 @@ Load only the domain skill that matches the current task. Common domain hints:
 - entry / build tool / AST module map -> \`.aafe/runtime/skills/project-architecture-locator.md\` then architecture-on-demand
 - dataflow / store / API flow / impact edges -> \`.aafe/runtime/skills/dataflow-on-demand.md\`
 - quoted chat records / production URLs / “分析这里的问题” -> \`.aafe/runtime/skills/incident-context-analysis.md\`
+- UI/UX design / 视觉改版 / 设计稿还原 / 交互设计 / 设计系统 / 原生适配 / 视觉验收 -> \`.aafe/runtime/ui-design/app-design-orchestrator/SKILL.md\`；按需加载对应设计技能，不因普通 UI 代码定位加载整包
 - conventions / coding patterns / lint / tests -> coding-patterns or conventions skill
 - knowledge update / project skill maintenance / self-growing docs -> self-update skill
 

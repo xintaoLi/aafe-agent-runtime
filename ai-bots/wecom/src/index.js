@@ -38,6 +38,7 @@ import { createWeComProgressHub } from './progress.js';
 import { sessionKeyFromSource, sourceFromFrame } from './session.js';
 import { createChatResponder } from './chat.js';
 import { createIntentAnalyzer } from './understand.js';
+import { startWeComConfigAdminService } from './configAdmin.js';
 import { createWorkspaceStore } from './workspace.js';
 import { createProjectOnboarding } from './projectOnboarding.js';
 import { createInboundContextBuffer, mergeInboundContext } from './inboundContext.js';
@@ -55,6 +56,7 @@ export { createWeComProgressHub, formatProgressEvent, renderProgressView } from 
 export { buildAgentUIState, getThinkingPreview, renderAgentUI } from './ui.js';
 export { handleWeComMessage, handleWeComCard, handleWeComMedia } from './handler.js';
 export { createWeComGateway } from './gateway.js';
+export { startWeComConfigAdminService } from './configAdmin.js';
 export { createWorkspaceStore, classifyWorkspaceTarget } from './workspace.js';
 export { parseCardEvent, buildCancelledCard } from './cards.js';
 export { createWeComLogger, resolveWeComLogConfig } from './logger.js';
@@ -230,6 +232,11 @@ export async function startWeComBot(options = {}) {
     supportsTemplateCard: cardsSupported,
     logger
   });
+  const configAdmin = options.configAdmin === false ? null : await startWeComConfigAdminService({
+    config,
+    logger,
+    enabled: options.configAdminEnabled ?? config.web?.enabled
+  });
 
   // A rejected handler must never reach the process: Node would exit the bot.
   const guard = (what, work) => {
@@ -326,6 +333,7 @@ export async function startWeComBot(options = {}) {
     logger.info?.(`wecom-bot shutdown:${reason}`);
     logger.event?.('bot.shutdown', { reason });
     try { reminderScheduler?.stop(); } catch { /* ignore */ }
+    try { await configAdmin?.close?.(); } catch { /* ignore */ }
     try { await progress.close?.(); } catch { /* ignore */ }
     try { await logger.flush?.(); } catch { /* ignore */ }
     try { gateway.disconnect(); } catch { /* ignore */ }
@@ -367,7 +375,7 @@ export async function startWeComBot(options = {}) {
   logger.info?.(`wecom-bot runtime ${process.version} entry=${import.meta.url}`);
 
   if (options.keepAlive === false) await initializeManager();
-  if (options.keepAlive === false) return { manager, gateway, config, models, shutdown };
+  if (options.keepAlive === false) return { manager, gateway, config, models, configAdmin, shutdown };
   return new Promise(() => {});
 }
 

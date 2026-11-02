@@ -109,6 +109,7 @@ export async function loadWeComBotConfig({
     targetBranch
   });
   const llm = resolveWeComLlmConfig({ env, local });
+  const web = resolveWeComWebConfig({ env, local });
   return {
     root: projectRoot,
     botId,
@@ -153,6 +154,7 @@ export async function loadWeComBotConfig({
       env.AAFE_WECOM_REQUIRE_GROUP_MENTION ?? local.requireGroupMention,
       false
     ),
+    web,
     localConfigPath: local.path ?? null,
     log: resolveWeComLogConfig({ env, local, root: projectRoot }),
     llm,
@@ -171,6 +173,16 @@ export async function loadWeComBotConfig({
       model: model ?? null,
       apiKeyEnv
     }
+  };
+}
+
+export function resolveWeComWebConfig({ env = {}, local = {} } = {}) {
+  const raw = isPlainObject(local.web) ? local.web : {};
+  return {
+    enabled: parseBoolean(env.AAFE_WECOM_WEB_ENABLED ?? raw.enabled, false),
+    host: firstNonEmpty(env.AAFE_WECOM_WEB_HOST, raw.host) ?? '127.0.0.1',
+    port: nonNegativeNumber(env.AAFE_WECOM_WEB_PORT ?? raw.port, 17371),
+    token: firstNonEmpty(env.AAFE_WECOM_WEB_TOKEN, raw.token)
   };
 }
 
@@ -469,7 +481,8 @@ export function normalizeLocalWeComValues(raw = {}) {
     modelGateway: isPlainObject(raw.modelGateway) ? raw.modelGateway : undefined,
     models: raw.models,
     tapd: raw.tapd,
-    repo: isPlainObject(raw.repo) ? raw.repo : undefined
+    repo: isPlainObject(raw.repo) ? raw.repo : undefined,
+    web: isPlainObject(raw.web) ? raw.web : undefined
   });
 }
 
@@ -547,6 +560,11 @@ function normalizeLlmProviderConfig(raw = {}) {
 function positiveNumber(value, fallback = undefined) {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? number : fallback;
+}
+
+function nonNegativeNumber(value, fallback = undefined) {
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : fallback;
 }
 
 function numberOrUndefined(value, fallback = undefined) {

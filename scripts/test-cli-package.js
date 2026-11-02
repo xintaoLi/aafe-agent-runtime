@@ -21,7 +21,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { access, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -69,6 +69,22 @@ try {
   assert.equal(update.status, 'pass');
   assert.equal(update.mode, 'project-runtime');
   assert.equal(update.dryRun, true);
+  // Exercise the bundled design sources through the installed CLI, not only
+  // a generator import in the source checkout.
+  await run(['update', '--no-analyze', '--yes']);
+  const designRoot = path.join(project, '.aafe/runtime/ui-design');
+  const designNames = ['app-design-orchestrator', 'app-design-research', 'app-ux-architect',
+    'app-design-system', 'app-native-design', 'app-design-implementation', 'app-visual-qa'];
+  for (const name of designNames) {
+    const content = await readFile(path.join(designRoot, name, 'SKILL.md'), 'utf8');
+    assert.match(content, new RegExp(`name: ${name}\\n`));
+    // Every relative skill link must resolve in the distributed layout.
+    for (const match of content.matchAll(/\]\((\.\.[^)]*SKILL\.md)\)/g)) {
+      await access(path.resolve(designRoot, name, match[1]));
+    }
+  }
+  assert.match(await readFile(path.join(project, '.aafe/runtime/skill-index.md'), 'utf8'),
+    /ui-design\/app-design-orchestrator\/SKILL\.md/);
   assert.doesNotMatch((await run(['detect'])).stderr, /ERR_MODULE_NOT_FOUND/);
   const adapter = pathToFileURL(path.join(installed, 'src/cli/wecom.js')).href;
   await exec(process.execPath, ['--input-type=module', '-e',

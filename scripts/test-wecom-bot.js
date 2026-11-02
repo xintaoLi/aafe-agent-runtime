@@ -38,7 +38,7 @@ import {
   mergeModelRules,
   validateModelRules
 } from '../ai-bots/wecom/src/models.js';
-import { ensureWeComServiceEnv, startWeComBot } from '../ai-bots/wecom/src/index.js';
+import { ensureWeComServiceEnv, startWeComBot, startWeComConfigAdminService } from '../ai-bots/wecom/src/index.js';
 import { parseWeComCommand, stripMentions } from '../ai-bots/wecom/src/commands.js';
 import { analyzeWeComIntent } from '../ai-bots/wecom/src/intent.js';
 import { parseCardEvent, buildTaskCard, buildCancelledCard, freshCardTaskId } from '../ai-bots/wecom/src/cards.js';
@@ -60,7 +60,8 @@ import {
   resolveWeComLlmConfig,
   resolveWeComModelConfig,
   resolveWeComRepoConfig,
-  resolveWeComTapdConfig
+  resolveWeComTapdConfig,
+  resolveWeComWebConfig
 } from '../ai-bots/wecom/src/config.js';
 import {
   buildTaskPrompt,
@@ -314,6 +315,64 @@ assert.equal(localManagerOptions.runtimeOptions.provider, 'cursor');
 assert.equal(localManagerOptions.validateProjectRuntime, true);
 assert.equal(localManagerOptions.repoAuth.aafeRoot, tmp);
 assert.equal(localManagerOptions.repoAuth.overrideConfig, null);
+assert.deepEqual(resolveWeComWebConfig({
+  env: { AAFE_WECOM_WEB_ENABLED: '1', AAFE_WECOM_WEB_HOST: '127.0.0.1', AAFE_WECOM_WEB_PORT: '0', AAFE_WECOM_WEB_TOKEN: 'tok' },
+  local: {}
+}), { enabled: true, host: '127.0.0.1', port: 0, token: 'tok' });
+
+const adminRoot = await mkdtemp(path.join(os.tmpdir(), 'aafe-wecom-admin-'));
+const adminConfigPath = path.join(adminRoot, 'wecom.local.json');
+await writeFile(adminConfigPath, JSON.stringify({
+  botId: 'admin-bot',
+  secret: 'admin-secret',
+  provider: 'cursor',
+  web: { enabled: true, host: '127.0.0.1', port: 0, token: 'admin-token' }
+}), 'utf8');
+const adminConfig = await loadWeComBotConfig({ root: adminRoot, env: {}, readConfig: async () => ({}) });
+const admin = await startWeComConfigAdminService({ config: adminConfig, logger: { info() {}, error() {} }, enabled: true });
+try {
+  assert.equal((await fetch(`${admin.url}/api/config`)).status, 401);
+  const pageRes = await fetch(`${admin.url}/?token=admin-token`);
+  assert.equal(pageRes.status, 200);
+  const pageText = await pageRes.text();
+  assert.match(pageText, /基础连接/);
+  assert.match(pageText, /Cursor 执行器/);
+  assert.match(pageText, /data-path="provider"/);
+  const readRes = await fetch(`${admin.url}/api/config?token=admin-token`);
+  assert.equal(readRes.status, 200);
+  const readBody = await readRes.json();
+  assert.equal(readBody.local.secret, '******');
+  assert.equal(readBody.runtime.secret, '******');
+  const writeRes = await fetch(`${admin.url}/api/config?token=admin-token`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ config: { provider: 'codex', secret: 'new-secret', codex: { model: 'gpt-5.5' } } })
+  });
+  assert.equal(writeRes.status, 200);
+  const saved = JSON.parse(await readFile(adminConfigPath, 'utf8'));
+  assert.equal(saved.provider, 'codex');
+  assert.equal(saved.secret, 'new-secret');
+  assert.equal(saved.codex.model, 'gpt-5.5');
+  await fetch(`${admin.url}/api/config?token=admin-token`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ config: { provider: 'cursor', secret: '******' } })
+  });
+  const preserved = JSON.parse(await readFile(adminConfigPath, 'utf8'));
+  assert.equal(preserved.provider, 'cursor');
+  assert.equal(preserved.secret, 'new-secret');
+} finally {
+  await admin.close();
+  await rm(adminRoot, { recursive: true, force: true });
+}
+await assert.rejects(
+  () => startWeComConfigAdminService({
+    config: { root: tmp, web: { enabled: true, host: '0.0.0.0', port: 0 } },
+    logger: { info() {}, error() {} },
+    enabled: true
+  }),
+  /wecom-config-web-token-required/
+);
 
 const noRepoManagerOptions = createTaskManagerOptions({
   root: tmp,
