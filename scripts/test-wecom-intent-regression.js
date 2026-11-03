@@ -21,7 +21,7 @@
 import assert from 'node:assert/strict';
 import { parseWeComCommand, stripMentions } from '../ai-bots/wecom/src/commands.js';
 import { createIntentAnalyzer } from '../ai-bots/wecom/src/understand.js';
-import { handleWeComMessage, STAY_ON_TASK_TEXT } from '../ai-bots/wecom/src/handler.js';
+import { handleWeComMessage } from '../ai-bots/wecom/src/handler.js';
 import { createPendingStore } from '../ai-bots/wecom/src/pending.js';
 import { createWorkspaceStore } from '../ai-bots/wecom/src/workspace.js';
 import { sessionKeyFromSource, sourceFromFrame } from '../ai-bots/wecom/src/session.js';
@@ -158,147 +158,46 @@ const ambiguousRepo = fixture();
 assert.equal((await ambiguousRepo.send('直接修改：目标仓库：/tmp/one，目标仓库：/tmp/two')).action.type, 'error');
 assert.equal(ambiguousRepo.tasks.length, 0);
 
-// Agent-led routing must never invoke the local classifier, regardless of
-// confidence, keywords or whether the message supplies a URL vs a config file.
+// CLI direct mode must never invoke the local classifier or a separate routing
+// agent. Every non-control message becomes a fresh CLI task with the original
+// text. Continuing a native CLI session requires an explicit Task ID.
 const forbiddenAnalyzer = { analyze() { throw new Error('local classifier must not run'); } };
+let forbiddenRouterCalls = 0;
 const agent = fixture({ routing: 'agent', analyzer: forbiddenAnalyzer,
-  agentRouter: async (input) => {
-    if (!input.tasks.length) return { action: 'create', intent: '处理这条消息', steps: ['按消息实现'], cautions: ['先确认仓库'] };
-    if (input.tasks.length === 1) return { action: 'continue', taskId: input.tasks[0].id, continuation: 'last', intent: '继续当前任务', steps: ['沿用当前任务'], cautions: [] };
-    return { action: 'ask', question: '你要继续测试还是另一个任务？' };
-  } });
+  agentRouter: async () => { forbiddenRouterCalls++; throw new Error('router-must-not-run'); } });
 assert.equal((await agent.send('这个事情怎么处理比较合适')).action.type, 'created');
 assert.equal(agent.tasks[0].context.intent.source, 'agent-direct');
 const agentId = agent.tasks[0].id;
 agent.tasks[0].status = 'blocked';
 agent.tasks[0].codex = { agentId: 'existing-native-thread' };
 const testFeedback = '使用 /Users/lixintao/github/bk-monitor/bklog/web/local.settings.e2e.js 这里配置，结合playwright执行测试';
-assert.equal((await agent.send(testFeedback)).action.type, 'continue');
+assert.equal((await agent.send(testFeedback)).action.type, 'created');
+assert.equal(agent.tasks.at(-1).requirement, testFeedback);
+assert.equal((await agent.send('仅分析原因，不修改、不提交')).action.type, 'created');
+assert.equal((await agent.send('好的')).action.type, 'created');
+assert.equal(agent.continued.length, 0);
+assert.equal((await agent.send(`状态 ${agentId}`)).action.type, 'status');
+const explicitContinue = await agent.send(`继续 ${agentId}：补充回归测试`);
+assert.equal(explicitContinue.action.type, 'continue');
 assert.equal(agent.continued[0].id, agentId);
-assert.ok(agent.continued[0].message.includes(testFeedback));
+assert.match(agent.continued[0].message, /补充回归测试/);
 assert.equal(agent.continued[0].options.intent.source, 'agent-direct');
-assert.equal(agent.tasks[0].codex.agentId, 'existing-native-thread');
-assert.equal((await agent.send('仅分析原因，不修改、不提交')).action.type, 'continue');
-assert.ok(agent.continued.at(-1).message.includes('仅分析原因，不修改、不提交'));
-assert.equal((await agent.send('好的')).action.type, 'continue');
-assert.equal(agent.tasks.length, 1);
-assert.equal((await agent.send('状态')).action.type, 'status');
-assert.deepEqual(parseWeComCommand('继续执行任务：将剩余模块完成迁移，注意 v1 已封板'), {
-  type: 'implicit-continue',
-  message: '将剩余模块完成迁移，注意 v1 已封板'
-});
-assert.equal(analyzeWeComIntent('按照TAPD内的规划，继续执行下一步计划').prefer, 'work');
-assert.equal(analyzeWeComIntent('使用这个配置继续测试').prefer, 'work');
-const broken = fixture({ routing: 'agent', analyzer: forbiddenAnalyzer,
-  agentRouter: async () => { throw new Error('planner-down'); } });
-assert.equal((await broken.send('做：迁移第一期')).action.type, 'created');
-const brokenId = broken.tasks[0].id;
-broken.tasks[0].status = 'completed';
-broken.tasks[0].updatedAt = new Date().toISOString();
-const resumed = await broken.send('继续执行任务：将剩余的管理模块和其他未涉及到的模块完成迁移计划，注意：v1版本已封板，不做任何处理');
-assert.equal(resumed.action.type, 'continue');
-assert.equal(resumed.action.task.id, brokenId);
-assert.equal(broken.tasks.length, 1);
-assert.match(resumed.action.message, /v1版本已封板/);
-assert.doesNotMatch(String(resumed.reply ?? ''), /会话协调暂时未能完成/);
-const migration = fixture({ routing: 'agent', analyzer: forbiddenAnalyzer,
-  agentRouter: async () => { throw new Error('cursor-route-unavailable'); } });
-assert.equal((await migration.send('做：AINative 迁移')).action.type, 'created');
-const migrationId = migration.tasks[0].id;
-migration.tasks[0].status = 'completed';
-migration.tasks[0].updatedAt = new Date().toISOString();
-const migrationText = '现在可以实施具体的功能迁移了，注意：尽量将所有功能都在 v3 目录内，最终期望的目标是 v2 版本可以全部删除；因为迁移工作量非常大，这里可以制定逐步的实现计划，然后按照计划逐步实现；';
-const migrationStep = await migration.send(migrationText);
-assert.equal(migrationStep.action.type, 'error');
-assert.equal(migration.continued.length, 0);
-assert.equal(migration.tasks.length, 1);
-assert.match(migrationStep.reply, /未执行任何操作/);
-const planCalls = [];
-const plan = fixture({ routing: 'agent', analyzer: forbiddenAnalyzer,
-  agentRouter: async (input) => {
-    planCalls.push(input);
-    if (/登录页/.test(input.text)) {
-      return { action: 'create', intent: '新做登录页', steps: ['加登录页'], cautions: ['不改当前分支'] };
-    }
-    return {
-      action: 'continue',
-      taskId: input.boundTaskId || input.latestTaskId,
-      continuation: input.boundTaskId ? 'quoted' : 'last',
-      intent: '继续当前迁移',
-      steps: ['沿用当前分支', '做下一步'],
-      cautions: ['不要新开工作区']
-    };
-  } });
-assert.equal((await plan.send('做：迁移 AINative 第一期')).action.type, 'created');
-const planId = plan.tasks[0].id;
-plan.tasks[0].status = 'completed';
-plan.tasks[0].updatedAt = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
-plan.tasks[0].taskBranch = 'feat/ainative/#123';
-const quoted = await plan.send('执行下一步', 'intent-test', {
-  quote: { msgtype: 'text', text: { content: `对话 ID：\`${planId}\`` } }
-});
-assert.equal(quoted.action.type, 'continue');
-assert.equal(quoted.action.task.id, planId);
-assert.equal(quoted.action.via, 'llm-intent');
-assert.equal(planCalls.at(-1).boundTaskId, planId);
-assert.equal(plan.continued.at(-1).message.includes('意图：继续当前迁移'), true);
-assert.equal(plan.continued.at(-1).message.includes('实现步骤：'), true);
-assert.equal(plan.continued.at(-1).message.includes('注意事项：'), true);
-const planNext = await plan.send('按照TAPD内的规划，继续执行下一步计划');
-assert.equal(planNext.action.type, 'continue');
-assert.equal(planNext.action.via, 'llm-intent');
-assert.equal(planNext.action.task.id, planId);
-assert.equal(planCalls.at(-1).latestTaskId, planId);
-assert.equal(plan.tasks.length, 1);
-assert.equal(plan.tasks[0].taskBranch, 'feat/ainative/#123');
-assert.equal(plan.continued.at(-1).message.includes(STAY_ON_TASK_TEXT), true);
-const otherWording = await plan.send('往下把剩下的模块做完');
-assert.equal(otherWording.action.task.id, planId);
-assert.equal(plan.tasks.length, 1);
-const fresh = await plan.send('另外做一个登录页');
-assert.equal(fresh.action.type, 'created');
-assert.equal(plan.tasks.length, 2);
-assert.match(plan.tasks.at(-1).requirement, /登录页/);
-assert.match(plan.tasks.at(-1).context.intentPlan, /意图：新做登录页/);
-assert.match(plan.tasks.at(-1).context.intentPlan, /1\. 加登录页/);
-assert.match(plan.tasks.at(-1).context.intentPlan, /不改当前分支/);
-assert.equal((await agent.send('做：另一个独立任务')).action.type, 'created');
-const count = agent.continued.length;
-const ambiguous = await agent.send('使用这个配置继续测试');
-assert.notEqual(ambiguous.action.type, 'continue');
-assert.equal(agent.continued.length, count);
-assert.doesNotMatch(ambiguous.reply, /是仅分析原因|修改实现并验证/);
-await agent.send('这是我的独立问题', 'someone-else');
-assert.equal(agent.continued.length, count, 'another user cannot implicitly bind an owned task');
+assert.equal(forbiddenRouterCalls, 0);
+
+const tapdDirect = await agent.send('https://tapd.woa.com/tapd_fe/10158081/iteration/card/1010158081002293497?q=x\n总结一下这个迭代 前端相关的任务');
+assert.equal(tapdDirect.action.type, 'created');
+assert.match(agent.tasks.at(-1).requirement, /iteration\/card/);
+assert.match(agent.tasks.at(-1).requirement, /总结一下这个迭代/);
+
 const migrated = fixture({ routing: 'agent', analyzer: forbiddenAnalyzer });
 migrated.pending.set(sessionKeyFromSource(sourceFromFrame(frame)), { type: 'need-intent',
   text: request, feedback: ['仅分析，不修改'] });
 assert.equal((await migrated.send(testFeedback)).action.type, 'created');
-assert.ok(migrated.tasks[0].requirement.includes('仅分析，不修改'));
-assert.ok(migrated.tasks[0].requirement.includes(testFeedback));
+assert.equal(migrated.tasks[0].requirement, testFeedback);
 assert.equal(migrated.pending.get(sessionKeyFromSource(sourceFromFrame(frame))), null);
 
-console.log('wecom natural-language and agent-led routing regression passed (no PR, model or repository writes)');
+console.log('wecom CLI direct-pass regression passed (no local intent or task router)');
 
-// The reported duplicate-TAPD incident: multiple blocked tasks must reach
-// Codex, not be rejected locally with a mandatory Task ID template.
-const decisions = [];
-const multi = fixture({ routing: 'agent', analyzer: forbiddenAnalyzer,
-  agentRouter: async (input) => { decisions.push(input); return { action: 'continue', taskId: input.tasks[0].id }; } });
-await multi.send('做：https://tapd.woa.com/tapd_fe/10158081/story/detail/101015808137994989');
-await multi.send('做：另一个任务');
-for (const task of multi.tasks) task.status = 'blocked';
-const linked = await multi.send('https://tapd.woa.com/tapd_fe/10158081/story/detail/101015808137994989 实现这个任务');
-assert.equal(decisions.length, 1);
-assert.equal(decisions[0].tasks.length, 2);
-assert.equal(linked.action.type, 'continue');
-assert.equal(linked.action.via, 'llm-intent');
-assert.equal(multi.tasks.length, 2);
-assert.doesNotMatch(linked.reply, /请带上显式|有多个未结束任务/);
-const rejected = fixture({ routing: 'agent', agentRouter: async () => ({ action: 'continue', taskId: 'foreign-or-invented' }) });
-await rejected.send('做：任务一'); await rejected.send('做：任务二');
-assert.equal((await rejected.send('继续做吧')).action.type, 'error');
-assert.equal(rejected.continued.length, 0);
 let routingRuns = 0;
 const router = createCodexTaskRouter({ apiKey: 'fixture-secret', mcpServers: { ignored: {} } }, {
   runtime: { async run(task, prompt, options) {
@@ -342,7 +241,8 @@ for (const wording of [
   assert.equal(result.action.type, 'created');
   const freshTask = isolated.tasks[1];
   assert.notEqual(freshTask.id, old.id);
-  assert.doesNotMatch(freshTask.requirement, /ESC/);
+  assert.match(freshTask.requirement, /引用消息原文/);
+  assert.match(freshTask.requirement, /ESC/);
   assert.equal(freshTask.codex, undefined);
   assert.equal(freshTask.cursor, undefined);
   assert.equal(freshTask.context.userRequest, freshTask.requirement);
@@ -365,7 +265,7 @@ const backgroundResult = await quoteBackground.send('参考这个布局，帮我
 });
 assert.equal(backgroundResult.action.type, 'created');
 assert.equal(quoteBackground.continued.length, 0);
-assert.doesNotMatch(quoteBackground.tasks[1].requirement, /对话 ID/);
+assert.match(quoteBackground.tasks[1].requirement, /对话 ID/);
 
 const pendingBoundary = fixture({ routing: 'agent' });
 pendingBoundary.pending.set(sessionKeyFromSource(sourceFromFrame(frame)), {

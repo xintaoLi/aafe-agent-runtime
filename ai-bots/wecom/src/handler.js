@@ -40,9 +40,7 @@ import { sessionKeyFromSource, sourceFromFrame } from './session.js';
 import { pickSmalltalkReply } from './smalltalk.js';
 import { fastIntent } from './understand.js';
 import { extractWorkspaceTargets, formatWorkspaceList } from './workspace.js';
-import { createCodexTaskRouter } from './codexRouter.js';
-import { createCursorCliTaskRouter } from './cursorCliRouter.js';
-import { stripMentions } from './commands.js';
+import { parseWeComCommand, stripMentions } from './commands.js';
 import { applyReminderCommand, continueReminderDraft, isReminderCommand } from './reminders.js';
 
 export const UNDERSTANDING_TEXT = '正在理解分析中…';
@@ -69,6 +67,25 @@ const CONTROL_TYPES = new Set([
   'reminder-draft',
   'reminder-error'
 ]);
+const CLI_LOCAL_COMMAND_TYPES = new Set([
+  'help',
+  'list',
+  'cancel',
+  'implicit-cancel',
+  'status',
+  'implicit-status',
+  'process',
+  'continue',
+  'need-followup',
+  'workspace-list',
+  'workspace-pick',
+  'workspace-switch',
+  'reminder-list',
+  'reminder-cancel',
+  'reminder-create',
+  'reminder-draft',
+  'reminder-error'
+]);
 const TERMINAL_TASK = new Set(['completed', 'failed', 'cancelled', 'blocked', 'waiting_user', 'waiting_approval', 'paused']);
 
 export async function handleWeComMessage(frame, {
@@ -84,8 +101,6 @@ export async function handleWeComMessage(frame, {
   attachments = [],
   understanding = null,
   chat = null,
-  agentRouter = null,
-  metricStore = null,
   projectOnboarding = null,
   downloadFile = null,
   reminders = null,
@@ -102,6 +117,9 @@ export async function handleWeComMessage(frame, {
   const source = sourceFromFrame(frame);
   const sessionKey = sessionKeyFromSource(source);
   let quote = parseWeComQuote(frame);
+  const agentDirect = config?.workflow?.routing === 'agent';
+  const rawMessage = frame?.body?.text?.content ?? '';
+  const requestText = stripMentions(rawMessage).trim();
   logger.event?.('message.in', {
     ...summarizeWeComFrame(frame),
     conversationId: source.conversationId,
@@ -111,8 +129,16 @@ export async function handleWeComMessage(frame, {
   });
 
   const stream = createReplyStream({ frame, replyAck, replyProgress, logger });
-  let parsed = analyzeWeComIntent(frame?.body?.text?.content);
-  const requestText = stripMentions(frame?.body?.text?.content ?? '').trim();
+  let parsed = agentDirect ? parseWeComCommand(rawMessage) : analyzeWeComIntent(rawMessage);
+  if (agentDirect && !CLI_LOCAL_COMMAND_TYPES.has(parsed.type) && !isReminderCommand(parsed)) {
+    parsed = {
+      type: 'create',
+      requirement: requestText,
+      provider: parsed.provider ?? config?.agent?.provider ?? 'cursor',
+      independent: true,
+      intent: { kind: 'agent', needsCode: true, source: 'agent-direct' }
+    };
+  }
   if (quote.unavailable && !hasStandaloneAnalysisContext(requestText)) {
     const reply = [
       '无法读取被引用的聊天记录正文，因此未创建分析任务。',
@@ -184,7 +210,6 @@ export async function handleWeComMessage(frame, {
     return { skipped: false, command: parsed, action: { type: parsed.type, reminder: outcome.reminder ?? null }, reply: outcome.reply };
   }
 
-  const agentDirect = config?.workflow?.routing === 'agent';
   // Open the WeCom stream before workspace refresh, onboarding checks or any
   // model/Agent routing. This is the transport ACK users are waiting for; the
   // same message is updated in place once a meaningful stage is available.
@@ -215,23 +240,32 @@ export async function handleWeComMessage(frame, {
   }
   // A new request must not absorb a previous clarification's text, media or quote.
   if (explicitNewTaskEvidence(parsed.text ?? parsed.requirement ?? parsed.message)) pending?.clear(sessionKey);
-  const waiting = pending?.get(sessionKey);
-  // These are conversational utterances, not transport-level control commands.
-  if (agentDirect && parsed.type === 'implicit-continue') {
-    parsed.text ??= parsed.message ?? frame?.body?.text?.content ?? '';
-    parsed.intent = { kind: 'agent', needsCode: true, source: 'agent-direct' };
-  }
-  if (agentDirect && ['smalltalk', 'ack', 'ambiguous-continue'].includes(parsed.type)) {
-    parsed.text ??= parsed.message ?? frame?.body?.text?.content ?? '';
-    parsed.type = 'implicit-route';
+  let waiting = pending?.get(sessionKey);
+  if (agentDirect && waiting?.type === 'need-intent') {
+    pending?.clear(sessionKey);
+    waiting = null;
   }
   const gateReply = !agentDirect && !waiting && !quote.present && ['ack', 'implicit-route'].includes(parsed.type)
     ? await resolvePendingGateReply(parsed.text, source, manager) : null;
   const command = gateReply ?? bindPendingCommand(parsed.type === 'ack' && quote.present
     ? { ...parsed, type: 'implicit-route', prefer: 'follow' } : parsed, waiting);
-  if (agentDirect && ['implicit-route', 'create', 'continue', 'workspace-choice'].includes(command.type)) {
+  if (agentDirect && command.type === 'create' && quote.present && quote.text) {
+    command.requirement = [
+      requestText,
+      '',
+      '引用消息原文：',
+      quote.text
+    ].join('\n');
+    command.independent = true;
+  }
+  if (agentDirect && ['create', 'continue', 'workspace-choice'].includes(command.type)) {
     command.intent = { kind: 'agent', needsCode: true, source: 'agent-direct' };
-    logger.event?.('intent.delegated', { conversationId: source.conversationId, provider: config?.agent?.provider ?? 'cursor', routing: 'agent' });
+    logger.event?.('message.delegated', {
+      conversationId: source.conversationId,
+      provider: command.provider ?? config?.agent?.provider ?? 'cursor',
+      routing: 'direct',
+      command: command.type
+    });
   }
   if (command.clarification) {
     if (!quote.present && waiting?.quote?.present) quote = waiting.quote;
@@ -336,17 +370,7 @@ export async function handleWeComMessage(frame, {
   // Without the analyzer, preserve the explicit command router's task anchors.
   if (!agentDirect && !understanding && !config?.workflow && command.type === 'implicit-route') delete command.intent;
   const action = await resolveWeComAction(command, buildActionContext({
-    agentRouter: agentDirect ? async (input) => {
-      const provider = config?.agent?.provider ?? 'cursor';
-      await stream.push('正在结合现有任务处理这条消息…');
-      logger.event?.('task.route.delegated', { conversationId: source.conversationId, candidateCount: input.tasks.length });
-      const fallbackRouter = provider === 'codex'
-        ? createCodexTaskRouter(config.codex, { metricStore })
-        : createCursorCliTaskRouter(config.cursor, { metricStore });
-      const decision = await (agentRouter ?? fallbackRouter)(input);
-      logger.event?.('task.route.decided', { conversationId: source.conversationId, action: decision.action, taskId: decision.taskId ?? null });
-      return decision;
-    } : null,
+    agentRouter: null,
     source,
     config,
     workspaces,
