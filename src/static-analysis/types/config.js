@@ -33,6 +33,10 @@ const DEFAULT_EXCLUDE = [
   'output',
   'tmp',
   'temp',
+  '.babelcache',
+  '.cache',
+  '.turbo',
+  '.vite',
   '.aafe/runtime',
   '.aafe',
   '.cursor'

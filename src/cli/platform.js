@@ -18,7 +18,7 @@
  * IN THE SOFTWARE.
  */
 
-import { mkdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createAgentPlatform } from '../agent-platform/index.js';
 import { createAgentRequest, createTask } from '../agent-platform/protocol/request.js';
@@ -386,6 +386,25 @@ async function runTestWithConfig(root, args = []) {
     process.exitCode = 3;
     return null;
   }
+
+  const analyzeGuard = await inspectAnalyzeModules(root);
+  if (analyzeGuard?.empty && (options.diff !== undefined || (!options.coverage && !options.prUrl && !options.localMock))) {
+    const payload = {
+      status: 'failed',
+      command: 'aafe test',
+      scenario: 'changes',
+      reason: 'analyze-modules-empty',
+      message: analyzeGuard.message,
+      generated: [],
+      written: [],
+      nextCommand: 'aafe analyze --force'
+    };
+    console.error(analyzeGuard.message);
+    console.log(JSON.stringify(payload, null, 2));
+    process.exitCode = 1;
+    return payload;
+  }
+
   if (options.localMock) {
     const payload = runLocalMockCommand(root, {
       run: options.run === true,
@@ -743,6 +762,35 @@ function compactNode(node) {
     ...(node.reason ? { reason: node.reason } : {}),
     outputRef: node.outputRef ?? null
   };
+}
+
+async function inspectAnalyzeModules(root) {
+  const analyzeOutput = '.aafe/analyze';
+  try {
+    await access(path.join(root, analyzeOutput, 'manifest.json'));
+  } catch {
+    return null;
+  }
+  try {
+    const raw = await readFile(path.join(root, analyzeOutput, 'modules', 'index.json'), 'utf8');
+    const modules = JSON.parse(raw)?.modules;
+    const count = Array.isArray(modules) ? modules.length : 0;
+    if (count > 0) return { empty: false, count };
+    return {
+      empty: true,
+      count: 0,
+      message:
+        `${analyzeOutput}/modules/index.json has 0 modules; aafe test --diff cannot map changed files to impact. ` +
+        'Re-run `aafe analyze --force` after ignoring cache dirs (e.g. .babelcache).'
+    };
+  } catch {
+    return {
+      empty: true,
+      count: 0,
+      message:
+        `${analyzeOutput}/modules/index.json is missing or unreadable; run \`aafe analyze --force\` before aafe test --diff.`
+    };
+  }
 }
 
 function usageError(command) {

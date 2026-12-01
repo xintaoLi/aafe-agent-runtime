@@ -60,15 +60,14 @@ assert.equal(shouldRouteToUnitChain(e2eLayers), false);
 
 assert.equal(parsePlatformArgs(['--local-mock', '--write']).localMock, true);
 const missingMock = await mkdtemp(path.join(os.tmpdir(), 'aafe-local-mock-cli-'));
-assert.deepEqual(runLocalMockCommand(missingMock), {
-  status: 'skipped',
-  reason: 'local-mock-not-configured',
-  verdict: 'not-run',
-  available: false,
-  mockDir: LOCAL_E2E_MOCK_DIR,
-  scenes: [],
-  runner: null
-});
+const missingReport = runLocalMockCommand(missingMock);
+assert.equal(missingReport.status, 'skipped');
+assert.equal(missingReport.reason, 'local-mock-not-configured');
+assert.equal(missingReport.verdict, 'not-run');
+assert.equal(missingReport.available, false);
+assert.equal(missingReport.mockDir, LOCAL_E2E_MOCK_DIR);
+assert.deepEqual(missingReport.scenes, []);
+assert.equal(missingReport.runner, null);
 const reserved = runLocalMockCommand(missingMock, { write: true });
 assert.equal(reserved.status, 'ready');
 assert.equal(reserved.verdict, 'not-run');
@@ -83,7 +82,18 @@ await writeFile(path.join(missingMock, 'package.json'), JSON.stringify({
 }));
 await mkdir(path.join(missingMock, '.docs/architecture-chema/mock'), { recursive: true });
 await mkdir(path.join(missingMock, '.docs/architecture-chema/工具'), { recursive: true });
-assert.deepEqual(localMockAssetPaths(missingMock), [path.join('.docs', 'architecture-chema')]);
+// Private architecture-chema trees are never auto-copied into worktrees.
+assert.deepEqual(localMockAssetPaths(missingMock), []);
+const docsMissing = runLocalMockCommand(missingMock, { run: true });
+assert.equal(docsMissing.status, 'skipped');
+assert.equal(docsMissing.reason, 'local-mock-docs-missing');
+assert.equal(docsMissing.verdict, 'not-run');
+await mkdir(path.join(missingMock, 'packages/e2e-skills/bin'), { recursive: true });
+await writeFile(path.join(missingMock, 'packages/e2e-skills/bin/cli.mjs'), 'export {};\n');
+await writeFile(path.join(missingMock, 'package.json'), JSON.stringify({
+  scripts: { 'e2e:mock': 'node packages/e2e-skills/bin/cli.mjs mock' }
+}));
+assert.deepEqual(localMockAssetPaths(missingMock), ['packages/e2e-skills']);
 await rm(missingMock, { recursive: true, force: true });
 
 assert.equal(sanitizeBaseUrl('http://localhost:8080'), null);

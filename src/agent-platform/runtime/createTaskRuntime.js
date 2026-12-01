@@ -21,8 +21,9 @@
 import { CodexTaskRuntime } from './CodexTaskRuntime.js';
 import { CursorCliBridgeRuntime, usesCursorCliBridge } from './CursorCliBridgeRuntime.js';
 import { CursorTaskRuntime } from './CursorTaskRuntime.js';
+import { OpenAiTaskRuntime } from './OpenAiTaskRuntime.js';
 
-export const TASK_RUNTIME_PROVIDERS = Object.freeze(['cursor', 'codex']);
+export const TASK_RUNTIME_PROVIDERS = Object.freeze(['cursor', 'codex', 'openai']);
 
 export function normalizeTaskRuntimeProvider(value, fallback = 'cursor') {
   const raw = String(value ?? '').trim().toLowerCase();
@@ -75,10 +76,11 @@ export class CursorRuntime {
 }
 
 /**
- * Durable task execution backend: local Cursor CLI, Cursor cloud SDK, or Codex CLI.
+ * Durable task execution backend: local Cursor CLI, Cursor cloud SDK, Codex CLI, or OpenAI SDK.
  */
 export function createTaskRuntime(provider, options = {}) {
   const kind = normalizeTaskRuntimeProvider(provider);
   if (kind === 'codex') return new CodexTaskRuntime(options);
+  if (kind === 'openai') return new OpenAiTaskRuntime(options);
   return new CursorRuntime(options);
 }

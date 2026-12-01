@@ -19,7 +19,7 @@ await writeFile(path.join(root, '.aafe/config.json'), JSON.stringify({
     port: 4317, provider: 'codex', providers: ['codex', 'cursor'], token: 'local-test-token',
     allowedOrigins: ['https://console.example'], projects: [{ id: 'bklog-web', name: 'BKLog Web', cwd: projectDir,
       provider: 'cursor', providers: ['cursor'], baseBranch: 'master',
-      sharedPaths: [{ path: '.aafe/docs/architecture-chema', shadow: ['tests'] }, '.aafe/runtime'] }]
+      sharedPaths: [{ path: '.aafe/docs', shadow: ['architecture-chema'] }, '.aafe/runtime'] }]
   }
 }), 'utf8');
 const loaded = await loadBridgeConfig(root);
@@ -30,7 +30,7 @@ assert.equal(loaded.token, 'local-test-token');
 assert.equal(loaded.projects[0].cwd, projectDir);
 assert.deepEqual(loaded.projects[0].providers, ['cursor']);
 assert.deepEqual(loaded.projects[0].sharedPaths, [
-  { path: '.aafe/docs/architecture-chema', shadow: ['tests'] },
+  { path: '.aafe/docs', shadow: ['architecture-chema'] },
   { path: '.aafe/runtime', shadow: [] }
 ]);
 assert.equal(loaded.validateProjectRuntime, false,

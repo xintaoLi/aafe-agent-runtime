@@ -1147,7 +1147,7 @@ export function buildE2ePromptSection(task, options, managerRoot, lease, project
     const skill = executionProfile === 'weekly-smoke'
       ? '.aafe/runtime/project-skills/weekly-release/SKILL.md'
       : '.aafe/runtime/project-skills/impact-e2e-cases/SKILL.md';
-    return `\nAAFE Weekly Mock E2E: execution profile is ${executionProfile}. Read ${skill} from the task workspace and use .aafe/docs/architecture-chema mock assets. Execute the project mock runner locally and report its actual exit code and generated JSON path. This profile is intentionally unauthenticated: do not call Get Token MCP, do not run login verification or headed SSO, and do not replace execution with a plan-only report.\n`;
+    return `\nAAFE Weekly Mock E2E: execution profile is ${executionProfile}. Read ${skill} from the task workspace. Private e2e data lives OUTSIDE the repo at \`.aafe.config.json → e2e.localMock.dataRoot\` (GLOBAL_SMOKE via git_code_get_token get_repository_directory → \`npm run e2e:sync-smoke -- --snapshot=<file>\`; YAML cases/mock under dataRoot casesRel/mockRel). Execute \`npm run e2e:doctor\` then \`npm run e2e:mock\` and report the actual exit code and generated JSON path. This profile is intentionally unauthenticated: do not call Get Token MCP, do not run login verification or headed SSO, and do not replace execution with a plan-only report.\n`;
   }
   const localMock = task.workspace?.cwd ? discoverLocalMockE2e(task.workspace.cwd) : null;
   const args = ['--config-root=' + (task.workspace?.cwd ?? lease.cwd), '--mcp-config-root=' + managerRoot];
@@ -1180,8 +1180,11 @@ export function buildE2ePromptSection(task, options, managerRoot, lease, project
 
 function localMockPrompt(local) {
   const scenes = local.scenes.length > 0 ? local.scenes.join(', ') : 'none yet';
+  const docsNote = local.needsDocs
+    ? ` Private dataRoot=${local.docsRoot} (must be outside the repo via .aafe.config.json). docsReady=${Boolean(local.docsReady)}. If missing: MCP get_repository_directory(projectId=bk_log_web, directory=bk_log_web/GLOBAL_SMOKE) → save snapshot outside repo → \`npm run e2e:sync-smoke -- --snapshot=<file>\`, ensure cases/mock under dataRoot, then \`npm run e2e:doctor\`. Missing/in-repo docs → local-mock-docs-missing|local-mock-docs-in-repo / not-run.`
+    : '';
   const execution = local.runner
-    ? `Then execute Local Mock with \`aafe test --local-mock --run\` (it runs \`${local.runner}\` and sets AAFE_E2E_MOCK_DIR to ${local.mockDir}). Do not call Get Token MCP or SSO for this execution. Current scenes: ${scenes}. Update payloads under ${local.mockDir}/scenes/<scene>/. The task worktree already contains this directory and the project's mock runner tree. A run that does not execute the runner is not-run, never pass.`
+    ? `Then execute Local Mock with \`aafe test --local-mock --run\` (it runs \`${local.runner}\`, sets AAFE_E2E_MOCK_DIR to ${local.mockDir}, and sets BKLOG_E2E_DOCS_ROOT/AAFE_E2E_DOCS_ROOT to the configured dataRoot). Do not call Get Token MCP or SSO for this execution. Current reserved scenes: ${scenes}. Update generic payloads under ${local.mockDir}/scenes/<scene>/.${docsNote} Worktrees may receive packages/e2e-skills only; never auto-copy GLOBAL_SMOKE/cases/mock. A run that does not execute the runner is not-run, never pass.`
     : `Local Mock payloads are reserved at ${local.mockDir} (scenes: ${scenes}), but there is no e2e:mock script, so Local Mock execution is not-run. Do not mark that path passed.`;
   return `\nAAFE Local Mock E2E: keep the aafe test --diff command above. It reads analyze impact and checks whether existing cases cover this change; generate new cases only when they do not. ${execution} Most UI checks are covered by mock data. Try live login only when a case needs realtime data the mock cannot represent.\n`;
 }

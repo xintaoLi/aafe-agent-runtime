@@ -39,7 +39,7 @@ export class ExecutorAdapter {
 export function asExecutorAdapter(runtime, options = {}) { return runtime?.[ADAPTER] ? runtime : new ExecutorAdapter(runtime, options); }
 
 function capabilitiesFor(kind, runtime) {
-  const coding = ['cursor', 'codex'].includes(kind);
+  const coding = ['cursor', 'codex', 'openai'].includes(kind);
   return { fileRead: coding, fileWrite: coding, shell: coding, git: coding, mcp: coding,
     streaming: Boolean(runtime?.onEvent), resume: typeof runtime?.recover === 'function',
     cancellation: typeof runtime?.cancel === 'function', structuredOutput: kind === 'codex' };

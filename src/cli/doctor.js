@@ -261,8 +261,36 @@ export async function doctorProject(root) {
     warnings.push(`leftover uitest Cursor adapters (${uitestLeftovers.map((item) => item.from).join(', ')}); run aafe migrate. Do not install uitest — use aafe test --pr`);
   }
   const analyzeOutput = projectConfig.analyze?.output ?? projectConfig.analyze?.docsOut ?? '.aafe/analyze';
-  if (await exists(path.join(root, analyzeOutput)) && !(await exists(path.join(root, analyzeOutput, 'manifest.json')))) {
+  const analyzeAbs = path.join(root, analyzeOutput);
+  if (await exists(analyzeAbs) && !(await exists(path.join(analyzeAbs, 'manifest.json')))) {
     warnings.push(`${analyzeOutput} exists but manifest.json is missing; re-run aafe analyze`);
+  }
+  if (await exists(path.join(analyzeAbs, 'modules', 'index.json'))) {
+    try {
+      const modulesIndex = JSON.parse(await readFile(path.join(analyzeAbs, 'modules', 'index.json'), 'utf8'));
+      const moduleCount = Array.isArray(modulesIndex?.modules) ? modulesIndex.modules.length : 0;
+      if (moduleCount === 0) {
+        warnings.push(
+          `${analyzeOutput}/modules/index.json has 0 modules; aafe test --diff cannot map changes. Re-run aafe analyze --force after fixing excludes (e.g. ignore .babelcache).`
+        );
+      }
+    } catch {
+      warnings.push(`${analyzeOutput}/modules/index.json is unreadable; re-run aafe analyze`);
+    }
+  }
+  if (await exists(path.join(analyzeAbs, 'knowledge', 'repository', 'json', 'files.json'))) {
+    try {
+      const filesDoc = JSON.parse(await readFile(path.join(analyzeAbs, 'knowledge', 'repository', 'json', 'files.json'), 'utf8'));
+      const files = Array.isArray(filesDoc?.files) ? filesDoc.files : [];
+      const babelcache = files.filter((file) => typeof file?.path === 'string' && file.path.includes('.babelcache')).length;
+      if (files.length > 0 && babelcache / files.length > 0.5) {
+        warnings.push(
+          `${analyzeOutput} repository files look polluted (${babelcache}/${files.length} under .babelcache); re-run aafe analyze --force with updated excludes`
+        );
+      }
+    } catch {
+      // ignore unreadable files index
+    }
   }
 
   warnings.push(...await checkAgentPlatform(root, projectConfig));

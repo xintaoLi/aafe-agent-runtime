@@ -205,6 +205,12 @@ export async function runCli(argv) {
     return;
   }
 
+  if (command === 'bot-box') {
+    const { runBotBoxCommand } = await import('./botBox.js');
+    await runBotBoxCommand(process.cwd(), argv.slice(3));
+    return;
+  }
+
   if (command === 'wecom') {
     const { runWeComCommand } = await import('./wecom.js');
     await runWeComCommand(process.cwd(), argv.slice(3));
@@ -337,6 +343,7 @@ Commands:
   diagnose  Turn a failing test report into a located root cause
   task      Manage isolated durable Cursor Cloud tasks (create|list|status|continue|cancel|recover)
   telemetry  Read invocation baseline (.aafe/telemetry/invocations.jsonl); report [--json]
+  bot-box   Sync TAPD, GitHub or GitCode into a local inbox and run development
   update    Refresh installed project .aafe/runtime capabilities from the current aafe package
   migrate   Move files and config left by older versions to their current locations (--dry-run)
 
@@ -433,6 +440,7 @@ Agent platform (context / impact / plan / run):
   aafe task list | status <taskId> | continue <taskId> "<message>" | cancel <taskId> | recover
   aafe bot start --wecom [--root=<path>] [--config=<file>] [--no-recover]  Start an optional Bot (source checkout only)
   aafe bridge start [--provider=cursor|codex] [--port=4317] [--prompt="..."]  Start the local Web-to-Agent bridge
+  aafe bot-box <init|start|sync|status> [--port=4320]  Local inbox for TAPD, GitHub and GitCode
   aafe wecom [...]             Compatibility alias for bot start --wecom
   aafe sdd create [--task-id=<id>|--requirement="..."] [--change=<id>] [--slug=<slug>]
   aafe sdd status|propose|spec|design|tasks|validate|approve|apply-context|trace|revisions|verify|sync|archive <taskId>

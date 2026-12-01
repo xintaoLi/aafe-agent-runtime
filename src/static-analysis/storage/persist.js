@@ -104,6 +104,18 @@ export class AnalysisStorage {
       console.error(`[aafe analyze] ${output} already exists; using merge. Use --force to overwrite or --skip-existing to skip.`);
     }
 
+    const incomingModuleCount = countIncomingModules(context);
+    const existingModuleCount = await countExistingModules(outAbs);
+    if (incomingModuleCount === 0 && existingModuleCount > 0 && !context.config.force) {
+      const message =
+        `[aafe analyze] refusing to overwrite ${output}: new scan found 0 modules but existing index has ${existingModuleCount}. ` +
+        'Likely a bad scan (e.g. cache dirs consuming maxFiles). Fix excludes / ignore, then re-run; use --force only to intentionally wipe.';
+      if (!context.config.quiet) console.error(message);
+      const err = new Error(message);
+      err.code = 'AAFE_ANALYZE_EMPTY_GUARD';
+      throw err;
+    }
+
     const forceMigration = context.config.force
       ? await resetAnalyzeOutputForForce(outAbs)
       : null;
@@ -367,6 +379,26 @@ export async function resetAnalyzeOutputForForce(outAbs) {
     removed.push(entry.name);
   }
   return { removed: removed.sort() };
+}
+
+function countIncomingModules(context) {
+  try {
+    const bundles = buildModuleBundles(context);
+    return Array.isArray(bundles) ? bundles.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function countExistingModules(outAbs) {
+  try {
+    const raw = await readFile(path.join(outAbs, 'modules', 'index.json'), 'utf8');
+    const parsed = JSON.parse(raw);
+    const modules = parsed?.modules;
+    return Array.isArray(modules) ? modules.length : 0;
+  } catch {
+    return 0;
+  }
 }
 
 async function cleanupLegacyRoot(outAbs) {

@@ -117,9 +117,9 @@ async function walk(root, dir, exclude, budget, onFile) {
   for (const entry of entries) {
     if (budget.remaining <= 0) return;
     if (exclude.has(entry.name)) continue;
-    if (entry.name.startsWith('.') && !['.aafe/docs'].includes(entry.name)) {
-      if (['.git', '.aafe/runtime', '.aafe', '.cursor', '.next', '.nuxt'].includes(entry.name)) continue;
-    }
+    // Skip hidden dirs/files by default. Cache trees like `.babelcache` used to
+    // consume maxFiles before `src/` was reached and wipe analyze modules to [].
+    if (entry.name.startsWith('.') && !DOTDIR_ALLOWLIST.has(entry.name)) continue;
     const abs = path.join(dir, entry.name);
     const rel = normalize(path.relative(root, abs));
     if (entry.isDirectory()) {
@@ -132,6 +132,8 @@ async function walk(root, dir, exclude, budget, onFile) {
     budget.remaining -= 1;
   }
 }
+
+const DOTDIR_ALLOWLIST = new Set([]);
 
 function detectLanguage(ext) {
   if (ext === '.vue') return 'vue';

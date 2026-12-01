@@ -739,8 +739,8 @@ try {
   await mkdir(repo, { recursive: true });
   await execFileAsync('git', ['init', '-q', '-b', 'main', '.'], { cwd: repo });
   await writeFile(path.join(repo, 'a.txt'), 'hello\n', 'utf8');
-  await writeFile(path.join(repo, '.gitignore'), 'node_modules/\npackages/web/.aafe/docs/\n.cursor/mcp.json\n.cursor/skills/\n.codex/\n.agents/\n.aafe/e2e/mock/\n.docs/\n', 'utf8');
-  await writeFile(path.join(repo, 'package.json'), `${JSON.stringify({ scripts: { 'e2e:mock': 'node .docs/architecture-chema/工具/e2e-mock.mjs' } })}\n`, 'utf8');
+  await writeFile(path.join(repo, '.gitignore'), 'node_modules/\npackages/web/.aafe/docs/\n.cursor/mcp.json\n.cursor/skills/\n.codex/\n.agents/\n.aafe/e2e/mock/\n.aafe/.docs/\n.docs/\n', 'utf8');
+  await writeFile(path.join(repo, 'package.json'), `${JSON.stringify({ scripts: { 'e2e:mock': 'node packages/e2e-skills/bin/cli.mjs mock' } })}\n`, 'utf8');
   await mkdir(path.join(repo, '.cursor/rules'), { recursive: true });
   await writeFile(path.join(repo, '.cursor/rules/tracked.mdc'), 'from-commit\n', 'utf8');
   await mkdir(path.join(repo, 'node_modules', 'left-pad'), { recursive: true });
@@ -749,6 +749,9 @@ try {
   await mkdir(path.join(repo, 'packages/web/.aafe/docs/architecture-chema/tests/source-run'), { recursive: true });
   await writeFile(path.join(repo, 'packages/web/.aafe/docs/architecture-chema/mock/fixture.json'), '{"ok":true}\n', 'utf8');
   await writeFile(path.join(repo, 'packages/web/.aafe/docs/architecture-chema/tests/source-run/report.json'), '{}\n', 'utf8');
+  // Tracked runner package (product layout); private docs stay ignored / manual.
+  await mkdir(path.join(repo, 'packages/e2e-skills/bin'), { recursive: true });
+  await writeFile(path.join(repo, 'packages/e2e-skills/bin/cli.mjs'), 'export {};\n', 'utf8');
   await execFileAsync('git', ['add', '-A'], { cwd: repo });
   await execFileAsync('git', [
     '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-qm', 'init'
@@ -763,10 +766,8 @@ try {
   await writeFile(path.join(repo, '.agents/skills/local/SKILL.md'), '# agent skill\n', 'utf8');
   await mkdir(path.join(repo, '.aafe/e2e/mock/scenes/retrieve'), { recursive: true });
   await writeFile(path.join(repo, '.aafe/e2e/mock/scenes/retrieve/search.json'), '{"q":1}\n', 'utf8');
-  await mkdir(path.join(repo, '.docs/architecture-chema/mock'), { recursive: true });
-  await mkdir(path.join(repo, '.docs/architecture-chema/工具'), { recursive: true });
-  await writeFile(path.join(repo, '.docs/architecture-chema/mock/scene.json'), '{"scene":"retrieve"}\n', 'utf8');
-  await writeFile(path.join(repo, '.docs/architecture-chema/工具/e2e-mock.mjs'), 'export {};\n', 'utf8');
+  await mkdir(path.join(repo, '.aafe/.docs/architecture-chema/cases'), { recursive: true });
+  await writeFile(path.join(repo, '.aafe/.docs/architecture-chema/cases/APP-001.yaml'), 'id: APP-001\n', 'utf8');
   const workspaces = new WorkspaceManager({ logger: { warn() {} } });
   const inRepo = (id) => ({ id, baseBranch: 'main', workspace: { cwd: repo, mode: 'local' } });
   const leaseA = await workspaces.acquire(inRepo('task-wt-a'));
@@ -830,8 +831,9 @@ try {
   assert.match(await readFile(path.join(leaseA.cwd, '.codex/config.toml'), 'utf8'), /local/);
   assert.match(await readFile(path.join(leaseA.cwd, '.agents/skills/local/SKILL.md'), 'utf8'), /agent skill/);
   assert.equal((await readFile(path.join(leaseA.cwd, '.aafe/e2e/mock/scenes/retrieve/search.json'), 'utf8')).trim(), '{"q":1}');
-  assert.match(await readFile(path.join(leaseA.cwd, '.docs/architecture-chema/工具/e2e-mock.mjs'), 'utf8'), /export/);
-  assert.match(await readFile(path.join(leaseA.cwd, '.docs/architecture-chema/mock/scene.json'), 'utf8'), /retrieve/);
+  assert.match(await readFile(path.join(leaseA.cwd, 'packages/e2e-skills/bin/cli.mjs'), 'utf8'), /export/);
+  // Private cases/mock under .aafe/.docs are not auto-copied into worktrees.
+  assert.equal(await exists(path.join(leaseA.cwd, '.aafe/.docs/architecture-chema/cases/APP-001.yaml')), false);
   assert.equal((await readFile(path.join(leaseA.cwd, '.cursor/rules/tracked.mdc'), 'utf8')).trim(), 'from-commit');
   await writeFile(path.join(repo, '.cursor/rules/tracked.mdc'), 'from-main\n', 'utf8');
   workspaces.release('task-wt-a');
