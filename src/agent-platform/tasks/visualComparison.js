@@ -25,16 +25,20 @@ const VISUAL_EVIDENCE = /截图|效果图|对照图|对比图|设计稿|screensh
 const COMPARISON = /对照|对比|还原|对齐|改前|改后|before|after|baseline|expected|actual|design/i;
 const RESIDUAL = /仍有差|仍有差距|观感仍|不完全一致|完全不一致|不视为通过|效果不一致|still differs|does not match|mismatch/i;
 const SIGNED_OFF = /visual-compare:\s*aligned/i;
+/** Visual and comparison words this far apart are different statements, not one UI comparison. */
+const VISUAL_PAIR_WINDOW = 96;
 
 /**
  * A finished run that reports a UI comparison (design vs build, baseline vs
  * current, before vs after, or any other paired screenshots) is not done
  * until a verify pass signs `visual-compare: aligned` and the same text no
  * longer records a material visual gap. Passing UI tests does not sign it.
+ * The two signals must sit in the same statement. A long read that quotes a
+ * column named 截图 and, elsewhere, the word 对比 is not a UI comparison.
  */
 export function assessVisualComparison(text) {
   const body = String(text ?? '');
-  if (!VISUAL_EVIDENCE.test(body) || !COMPARISON.test(body)) {
+  if (!VISUAL_EVIDENCE.test(body) || !COMPARISON.test(body) || !signalsShareAStatement(body)) {
     return { applies: false, aligned: true, reason: null, gaps: [] };
   }
   const gaps = body.split(/\n/).map((line) => line.trim()).filter((line) => RESIDUAL.test(line)).slice(0, 6);
@@ -56,6 +60,17 @@ export const VISUAL_COMPARE_PROMPT = [
   'Spawn three sub-agents and keep them separate: compare (read the paired UI evidence and list layout, control shape, density, empty state, and copy gaps), fix (change the implementation so it matches the reference; do not change the reference to match the implementation), verify (take the comparison again).',
   'Only the verify sub-agent may end with a line `visual-compare: aligned`. If a material difference remains, end with `visual-compare: gaps` and the list, and do not describe the task as done.'
 ].join(' ');
+
+function signalsShareAStatement(body) {
+  const visualAt = matchIndexes(body, VISUAL_EVIDENCE);
+  const comparisonAt = matchIndexes(body, COMPARISON);
+  return visualAt.some((visual) => comparisonAt.some((comparison) => Math.abs(visual - comparison) <= VISUAL_PAIR_WINDOW));
+}
+
+function matchIndexes(text, pattern) {
+  const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`;
+  return [...text.matchAll(new RegExp(pattern.source, flags))].map((match) => match.index);
+}
 
 export function renderVisualRepairFollowUp(assessment) {
   const listed = assessment.gaps?.length ? `\n已记录的差异：\n${assessment.gaps.map((line) => `- ${line}`).join('\n')}` : '';

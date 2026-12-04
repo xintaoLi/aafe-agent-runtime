@@ -1181,6 +1181,10 @@ try {
   assert.equal(gapped.reason, 'ui-visual-gap');
   assert.equal(assessVisualComparison('done').applies, false);
   assert.equal(assessVisualComparison('登录已修复，截图见附件。').applies, false);
+  assert.equal(assessVisualComparison('请看实现截图，和设计稿对照。').applies, true);
+  const quotedSheet = `已读取表格。列包括相关截图。${'正文'.repeat(80)}其中一条记录写了对比优化。\n这次读取是只读的。\ncompletion-check: passed`;
+  assert.equal(assessVisualComparison(quotedSheet).applies, false);
+  assert.equal(assessTaskCompletion(quotedSheet).applies, false);
   const prompt = buildTaskPrompt(
     { id: 'visual-prompt', requirement: '对齐界面', provider: 'cursor' },
     { intent: { kind: 'agent' } }
@@ -1232,6 +1236,39 @@ try {
   assert.match(prompts[1], /观感仍有差距/);
   assert.doesNotMatch(prompts[1], /只改 v3/);
   await visualManager.close();
+
+  let sheetRuns = 0;
+  const sheetRuntime = {
+    async run() {
+      sheetRuns += 1;
+      return {
+        agentId: 'agent-sheet',
+        runId: `run-sheet-${sheetRuns}`,
+        status: 'finished',
+        text: `已读取表格。列包括相关截图。${'正文'.repeat(80)}其中一条记录写了对比优化。\n这次读取是只读的，没有改代码。\ncompletion-check: passed`,
+        git: {}
+      };
+    },
+    async recover() { return { status: 'finished', text: 'x' }; },
+    async cancel() { return { cancelled: true }; },
+    async close() {},
+    async closeAll() {}
+  };
+  const sheetManager = new TaskManager({
+    root: path.join(fixture, 'sheet-read'),
+    runtime: sheetRuntime,
+    validateProjectRuntime: false
+  });
+  await sheetManager.create({ id: 'sheet-read', requirement: '再次读取表格' });
+  await sheetManager.start('sheet-read');
+  let sheetSettled = await sheetManager.store.get('sheet-read');
+  for (let i = 0; i < 50 && !['completed', 'blocked', 'failed'].includes(sheetSettled.status); i += 1) {
+    await delay(20);
+    sheetSettled = await sheetManager.store.get('sheet-read');
+  }
+  assert.equal(sheetSettled.status, 'completed');
+  assert.equal(sheetRuns, 1);
+  await sheetManager.close();
 
   let blockedRuns = 0;
   const blockedRuntime = {

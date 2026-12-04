@@ -151,7 +151,8 @@ export class CursorCliBridgeRuntime {
       reasonPrefix: 'cursor-cli',
       timeouts,
       emit,
-      stop
+      stop,
+      enforcePid: child.pid
     });
     watchdog.start();
     const consume = (line) => {
