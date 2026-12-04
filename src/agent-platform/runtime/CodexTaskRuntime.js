@@ -134,7 +134,8 @@ export class CodexTaskRuntime {
       provider: 'codex',
       timeouts,
       emit: (type, payload) => this.onEvent({ taskId: task.id, type, payload }),
-      stop
+      stop,
+      enforcePid: child.pid
     });
     watchdog.start();
     const consume = (line) => {

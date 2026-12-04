@@ -19,7 +19,9 @@
  */
 
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { composeExecutionPrompt } from '../src/agent-platform/tasks/TaskManager.js';
 import { createTaskRuntime } from '../src/agent-platform/runtime/createTaskRuntime.js';
 import {
@@ -27,6 +29,7 @@ import {
   cursorCliArgs,
   usesCursorCliBridge
 } from '../src/agent-platform/runtime/CursorCliBridgeRuntime.js';
+import { createCliRunWatchdog } from '../src/agent-platform/runtime/CliRunWatchdog.js';
 import { loadWeComBotConfig } from '../ai-bots/wecom/src/config.js';
 import { parseRouteDecision } from '../ai-bots/wecom/src/cursorCliRouter.js';
 
@@ -216,5 +219,39 @@ assert.equal(cliConfig.workflow.routing, 'agent');
 assert.deepEqual(parseRouteDecision('```json\n{"action":"create","taskId":null,"question":null}\n```'), {
   action: 'create', taskId: null, question: null
 });
+
+const sleeper = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' });
+const blockedWatchdog = createCliRunWatchdog({
+  provider: 'cursor',
+  reasonPrefix: 'cursor-cli',
+  timeouts: {
+    requestTimeoutMs: 60_000,
+    firstEventTimeoutMs: 60_000,
+    stallTimeoutMs: 300,
+    hardTimeoutMs: null
+  },
+  enforcePid: sleeper.pid,
+  stop: () => {}
+});
+try {
+  blockedWatchdog.start();
+  blockedWatchdog.markEvent('thinking');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(processAlive(sleeper.pid), true);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1200);
+  assert.equal(processAlive(sleeper.pid), false);
+} finally {
+  blockedWatchdog.close();
+  try { process.kill(-sleeper.pid, 'SIGKILL'); } catch { /* already stopped */ }
+}
+
+function processAlive(pid) {
+  try {
+    const state = readFileSync(`/proc/${pid}/status`, 'utf8').match(/^State:\s+(\S)/m)?.[1];
+    return state != null && state !== 'Z';
+  } catch {
+    return false;
+  }
+}
 
 console.log('cursor cli bridge ok');
