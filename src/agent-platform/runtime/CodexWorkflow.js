@@ -32,6 +32,7 @@ import { resolveSubmitConfig, parseTapdBranchName } from '../../cli/submitConfig
 import { resolveEffectiveTapd } from '../tasks/tapdPolicy.js';
 import { parseGitRemote } from '../../cli/repoSubmit.js';
 import { storySubmitRemainingPath, defaultTapdStoryStatus, defaultTapdBugStatus, parseStatusChain } from '../../cli/tapdConfig.js';
+import { buildAcceptanceEnforcementPrompt, resolveWorkspaceAcceptanceGate } from '../../cli/projectAcceptanceStandard.js';
 
 const exec = promisify(execFile);
 const DOCUMENTS = [
@@ -83,9 +84,16 @@ export async function resolveCodexWorkflow(task, context, lease, { enabled = tru
     context: { ...context, tapd: { ...context.tapd,
       enabled: context.tapd?.enabled ?? (task.source?.type === 'wecom' ? undefined : config.tapd?.enabled),
       config: { ...config.tapd, ...context.tapd?.config } } }, source: task.source });
+  const acceptance = await resolveWorkspaceAcceptanceGate(dirs, { config });
+  if (acceptance.skillExists && acceptance.skillFile && acceptance.skillSha256) {
+    documents.push({ file: acceptance.skillFile, sha256: acceptance.skillSha256 });
+  }
   const required = ['workflow-mode.md', 'repo-submit.md', 'tapd-submit-backfill.md'];
   const interactionPolicy = task.source?.type === 'wecom' ? botInteractionPolicy(mode) : '';
-  const policyHash = createHash('sha256').update(JSON.stringify({ documents, mode, interactionPolicy, submit: config.submit, tapd: {
+  const policyHash = createHash('sha256').update(JSON.stringify({ documents, mode, interactionPolicy, submit: config.submit, acceptance: {
+    effectiveStandard: acceptance.effectiveStandard, precedence: acceptance.precedence,
+    dedupeVerification: acceptance.dedupeVerification, skillSha256: acceptance.skillSha256
+  }, tapd: {
     enabled: tapd.enabled, story: tapd.config?.tapd_story, bug: tapd.config?.tapd_bug
   } })).digest('hex');
   let initialHead = null;
@@ -97,7 +105,7 @@ export async function resolveCodexWorkflow(task, context, lease, { enabled = tru
     interactionPolicy,
     agentLed: context.intent?.source === 'agent-direct',
     enabled: enabled !== false && !readOnly, readOnly, mode, submitCli: resolveSubmitConfig(config).cli,
-    configRoot, skillRoot, documents, ownerMessages, tapd,
+    configRoot, skillRoot, documents, ownerMessages, tapd, acceptance,
     taskId: task.id, repoPrCommand: [process.execPath, fileURLToPath(new URL('../../../bin/aafe.js', import.meta.url)), 'repo', 'pr'],
     ready: required.every((name) => documents.some((doc) => doc.file.endsWith('/skills/' + name))),
     repoMeta: { reviewers: config.repo?.reviewers ?? [], labels: config.repo?.labels ?? [] },
@@ -126,7 +134,14 @@ export function codexWorkflowPrompt(workflow) {
       repoMeta: workflow.repoMeta, pendingGate: workflow.pendingGate, previous: workflow.previous,
       taskId: workflow.taskId, repoPrCommand: workflow.repoPrCommand, existingReceipts: workflow.existingReceipts,
       policyUnchanged: workflow.policyUnchanged,
+      acceptance: workflow.acceptance ? {
+        effectiveStandard: workflow.acceptance.effectiveStandard,
+        precedence: workflow.acceptance.precedence,
+        dedupeVerification: workflow.acceptance.dedupeVerification,
+        skill: workflow.acceptance.skillRel
+      } : null,
       interactionPolicyVersion: workflow.interactionPolicy ? BOT_INTERACTION_POLICY_VERSION : null }),
+    ...(workflow.acceptance ? [buildAcceptanceEnforcementPrompt(workflow.acceptance)].filter(Boolean) : []),
     'Read the listed workflow-mode, repo-submit and tapd-submit-backfill skills and their hard rules before applicable gates. Read impact/self-test skills only when applicable. Files outside the worktree are read-only policy sources, never execution directories.',
     'The effective mode in this manifest includes the trusted Bot override and owner session overrides; use it instead of the project mode.workflow default. Never rewrite project configuration to apply this override. Apply the explicit Bot interaction overlay below to legacy missing-UI-URL asks; owner prohibitions, mandatory acceptance and security Hard Ask conditions still win.',
     ...(workflow.interactionPolicy ? [workflow.interactionPolicy] : []),

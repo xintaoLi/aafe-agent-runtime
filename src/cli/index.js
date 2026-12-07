@@ -322,6 +322,11 @@ function parseOptions(args) {
     if (arg.startsWith('--sdd-root=')) options.sddRoot = arg.slice('--sdd-root='.length);
     if (arg.startsWith('--sdd-schema=')) options.sddSchema = arg.slice('--sdd-schema='.length);
     if (arg === '--no-sdd-approval') options.sddApprovalRequired = false;
+    if (arg === '--project-acceptance') options.acceptanceEnabled = true;
+    if (arg === '--no-project-acceptance') options.acceptanceEnabled = false;
+    if (arg.startsWith('--acceptance-precedence=')) options.acceptancePrecedence = arg.slice('--acceptance-precedence='.length);
+    if (arg === '--dedupe-verification') options.dedupeVerification = true;
+    if (arg === '--no-dedupe-verification') options.dedupeVerification = false;
     if (arg.startsWith('--cursor-api-key-env=')) options.cursorApiKeyEnv = arg.slice('--cursor-api-key-env='.length);
     if (arg.startsWith('--cursor-model=')) options.cursorModel = arg.slice('--cursor-model='.length);
     if (arg.startsWith('--cursor-runtime=')) options.cursorRuntime = arg.slice('--cursor-runtime='.length);

@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import {
   architectureImpactTestForecastSkillContent,
   minimalConvergentSelfTestSkillContent,
@@ -13,6 +16,13 @@ import {
   tapdSubmitRuleSection
 } from '../src/cli/tapdSubmitRules.js';
 import { taskSpineHookContext, taskSpineMarkdown } from '../src/cli/taskSpine.js';
+import {
+  bklogWebV3AcceptanceSkill,
+  defaultAcceptanceConfig,
+  isBklogWebV3Root,
+  resolveAcceptanceConfig,
+  resolveWorkspaceAcceptanceGate
+} from '../src/cli/projectAcceptanceStandard.js';
 
 const layeredImpact = taskCompletionImpactRuleMdc({
   agentPrefix: 'bklog/web/.aafe/runtime',
@@ -74,6 +84,60 @@ assert.match(selfTest, /needInput: "baseUrl"/);
 assert.match(selfTest, /Figma 结构化设计/);
 assert.match(selfTest, /关键 node-id/);
 assert.doesNotMatch(selfTest, /无 Playwright \/ 无 baseUrl/);
+assert.match(selfTest, /项目通过标准硬门禁/);
+assert.match(selfTest, /禁止重复校验/);
+assert.match(selfTest, /E2E 步骤/);
+assert.match(selfTest, /acceptance-standard: project/);
+
+const v3Standard = bklogWebV3AcceptanceSkill();
+assert.match(v3Standard, /禁止重复校验/);
+assert.match(v3Standard, /测试通过/);
+assert.match(v3Standard, /E2E 通过/);
+assert.match(v3Standard, /E2E 步骤/);
+assert.match(v3Standard, /E2E 结果/);
+assert.match(v3Standard, /visual-compare: deviation/);
+assert.match(v3Standard, /--bklog-\*/);
+assert.match(v3Standard, /本项目不执行：五类几何逐项实测/);
+
+assert.deepEqual(defaultAcceptanceConfig(), {
+  enabled: true,
+  precedence: 'project-over-public',
+  skill: '.aafe/runtime/project-skills/acceptance/SKILL.md',
+  dedupeVerification: true,
+  suppressPublicVisualLoop: true,
+  maxRepairRounds: 0
+});
+assert.equal(resolveAcceptanceConfig({}, { precedence: 'public' }).precedence, 'public');
+
+const v3Root = await mkdtemp(path.join(tmpdir(), 'aafe-v3-'));
+const plainRoot = await mkdtemp(path.join(tmpdir(), 'aafe-plain-'));
+try {
+  assert.equal(await isBklogWebV3Root(plainRoot), false);
+  const plainGate = await resolveWorkspaceAcceptanceGate([plainRoot]);
+  assert.equal(plainGate.projectActive, false);
+  assert.equal(plainGate.effectiveStandard, 'public');
+  assert.equal(plainGate.dedupeVerification, true);
+
+  await mkdir(path.join(v3Root, 'packages/web-v3'), { recursive: true });
+  await writeFile(path.join(v3Root, 'packages/web-v3/package.json'), '{}\n');
+  assert.equal(await isBklogWebV3Root(v3Root), true);
+  await mkdir(path.join(v3Root, '.aafe/runtime/project-skills/acceptance'), { recursive: true });
+  await writeFile(path.join(v3Root, '.aafe/runtime/project-skills/acceptance/SKILL.md'), v3Standard);
+  const activeGate = await resolveWorkspaceAcceptanceGate([v3Root]);
+  assert.equal(activeGate.projectActive, true);
+  assert.equal(activeGate.effectiveStandard, 'project');
+  assert.equal(activeGate.maxRepairRounds, 0);
+  assert.ok(activeGate.skillSha256);
+
+  const publicOverrideGate = await resolveWorkspaceAcceptanceGate([v3Root], {
+    overrides: { precedence: 'public' }
+  });
+  assert.equal(publicOverrideGate.projectActive, false);
+  assert.equal(publicOverrideGate.effectiveStandard, 'public');
+} finally {
+  await rm(v3Root, { recursive: true, force: true });
+  await rm(plainRoot, { recursive: true, force: true });
+}
 
 const layeredTapd = tapdSubmitRuleMdc({
   agentPrefix: 'bklog/web/.aafe/runtime',

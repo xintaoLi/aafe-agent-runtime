@@ -198,6 +198,17 @@ export async function doctorProject(root) {
   if (projectKnowledgeEnabled && !(await isDirectory(path.join(root, projectSkillsPath)))) {
     warnings.push(`${projectSkillsPath}/ is missing; run aafe init or aafe update to seed project-skills`);
   }
+  const acceptanceSkillFile = projectConfig.acceptance?.skill ?? '.aafe/runtime/project-skills/acceptance/SKILL.md';
+  const hasAcceptanceSkill = await exists(path.join(root, acceptanceSkillFile));
+  if (config && !projectConfig.acceptance) {
+    warnings.push('acceptance gate config is missing in .aafe/config.json; run aafe update to enable project-over-public precedence and dedupeVerification');
+  }
+  if (hasAcceptanceSkill && projectConfig.acceptance?.precedence === 'public') {
+    warnings.push(`${acceptanceSkillFile} exists but acceptance.precedence is "public"; set acceptance.precedence to "project-over-public" so project conditions override public rules`);
+  }
+  if (projectConfig.acceptance?.dedupeVerification === false) {
+    warnings.push('acceptance.dedupeVerification is disabled; duplicate verification runs may occur');
+  }
   if (skillIndex && !skillIndex.includes('On-demand project skill loading')) warnings.push('.aafe/runtime/skill-index.md does not look like the index-on-demand router');
   const cursorNativeSkill = await safeRead(cursorLayout.layered
     ? path.join(cursorLayout.paths.skillsDir, 'aafe-runtime', 'SKILL.md')

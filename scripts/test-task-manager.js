@@ -1177,11 +1177,22 @@ try {
   const quotedSheet = `已读取表格。列包括相关截图。${'正文'.repeat(80)}其中一条记录写了对比优化。\n这次读取是只读的。\ncompletion-check: passed`;
   assert.equal(assessVisualComparison(quotedSheet).applies, false);
   assert.equal(assessTaskCompletion(quotedSheet).applies, false);
+  const projectSigned = '设计稿和实现截图对照。标题按 V3 token 落地。\nacceptance-standard: project\nvisual-compare: deviation\ncompletion-check: passed';
+  assert.equal(assessVisualComparison(projectSigned).aligned, true);
+  assert.equal(assessVisualComparison(projectSigned).reason, 'project-acceptance');
+  assert.equal(assessTaskCompletion(projectSigned).applies, false);
+  const projectBlocked = assessTaskCompletion('本地页面起不来，无法对照设计稿截图。\nvisual-compare: blocked');
+  assert.equal(projectBlocked.action, 'blocked');
+  assert.equal(projectBlocked.kind, 'ui-comparison-blocked');
+  const projectEnvStopped = assessTaskCompletion('本地页面起不来，无法对照设计稿截图。\nacceptance-standard: project\nvisual-compare: blocked\ncompletion-check: passed');
+  assert.equal(projectEnvStopped.applies, false);
   const prompt = buildTaskPrompt(
     { id: 'visual-prompt', requirement: '对齐界面', provider: 'cursor' },
     { intent: { kind: 'agent' } }
   );
   assert.match(prompt, /visual-compare: aligned/);
+  assert.match(prompt, /acceptance-standard: project/);
+  assert.match(prompt, /visual-compare: deviation/);
   assert.match(prompt, /completion-check: passed/);
   assert.match(prompt, /TAPD parent stories with child tickets/);
   assert.doesNotMatch(prompt, /V2 and V3|只改 v3/);
@@ -1331,6 +1342,144 @@ try {
   assert.equal(genericSettled.status, 'completed');
   assert.equal(genericRuns, 2);
   await genericManager.close();
+
+  // --- Hard enforcement: project acceptance on disk strictly overrides public rules without model markers ---
+  const projectOverrideRoot = path.join(fixture, 'project-override-hard');
+  await mkdir(path.join(projectOverrideRoot, '.aafe/runtime/project-skills/acceptance'), { recursive: true });
+  await writeFile(
+    path.join(projectOverrideRoot, '.aafe/config.json'),
+    JSON.stringify({ acceptance: { enabled: true, precedence: 'project-over-public', dedupeVerification: true } }, null, 2)
+  );
+  await writeFile(
+    path.join(projectOverrideRoot, '.aafe/runtime/project-skills/acceptance/SKILL.md'),
+    '# V3 Project Acceptance\nFunctional pass + token check = pass.\n'
+  );
+  let hardProjectRuns = 0;
+  const hardProjectPrompts = [];
+  const hardProjectRuntime = {
+    async run(_task, runPrompt) {
+      hardProjectRuns += 1;
+      hardProjectPrompts.push(String(runPrompt));
+      return {
+        agentId: 'agent-project-hard',
+        runId: `run-project-hard-${hardProjectRuns}`,
+        status: 'finished',
+        // Deliberately omits acceptance-standard: project and visual-compare: aligned,
+        // and includes public-template residual/blocked phrases that used to loop or block.
+        text: '功能单测 7/7 通过，design-token diff 0 error。设计稿与实现截图对照：标题按 V3 token 映射，观感仍有差距。\n视觉回归: blocked',
+        git: {}
+      };
+    },
+    async recover() { return { status: 'finished', text: 'x' }; },
+    async cancel() { return { cancelled: true }; },
+    async close() {},
+    async closeAll() {}
+  };
+  const hardProjectManager = new TaskManager({
+    root: projectOverrideRoot,
+    runtime: hardProjectRuntime,
+    validateProjectRuntime: false
+  });
+  await hardProjectManager.create({ id: 'project-hard-task', requirement: '实现检索空态卡片', workspace: { cwd: projectOverrideRoot } });
+  const hardSettled = await hardProjectManager.start('project-hard-task');
+  assert.equal(hardSettled.status, 'completed');
+  assert.equal(hardProjectRuns, 1);
+  assert.equal(hardSettled.verificationGate?.locked, true);
+  assert.equal(hardSettled.verificationGate?.standard, 'project');
+  assert.match(hardProjectPrompts[0], /AAFE Project Acceptance Gate \[HARD ENFORCEMENT\]/);
+  assert.match(hardProjectPrompts[0], /ABSOLUTE PRECEDENCE/);
+  assert.doesNotMatch(hardProjectPrompts[0], /Do not treat this task payload as a replacement for repository Rules or Skills/);
+  assert.doesNotMatch(hardProjectPrompts[0], /Spawn three sub-agents and keep them separate: compare/);
+  await hardProjectManager.close();
+
+  // --- Hard deduplication: identical unresolved signature stops at round 2 instead of looping to round 3 ---
+  const dedupeSigRoot = path.join(fixture, 'dedupe-signature');
+  await mkdir(path.join(dedupeSigRoot, '.aafe'), { recursive: true });
+  await writeFile(
+    path.join(dedupeSigRoot, '.aafe/config.json'),
+    JSON.stringify({ acceptance: { enabled: true, precedence: 'project-over-public', dedupeVerification: true } }, null, 2)
+  );
+  let dedupeSigRuns = 0;
+  const dedupeSigRuntime = {
+    async run() {
+      dedupeSigRuns += 1;
+      return {
+        agentId: 'agent-dedupe-sig',
+        runId: `run-dedupe-sig-${dedupeSigRuns}`,
+        status: 'finished',
+        text: 'completion-check: needs-work\n仍有同一条边界断言未跑。',
+        git: {}
+      };
+    },
+    async recover() { return { status: 'finished', text: 'x' }; },
+    async cancel() { return { cancelled: true }; },
+    async close() {},
+    async closeAll() {}
+  };
+  const dedupeSigManager = new TaskManager({
+    root: dedupeSigRoot,
+    runtime: dedupeSigRuntime,
+    validateProjectRuntime: false
+  });
+  await dedupeSigManager.create({ id: 'dedupe-sig-task', requirement: '修复边界断言', workspace: { cwd: dedupeSigRoot } });
+  await dedupeSigManager.start('dedupe-sig-task');
+  let dedupeSigTask = await dedupeSigManager.store.get('dedupe-sig-task');
+  for (let i = 0; i < 50 && dedupeSigTask.status !== 'blocked'; i += 1) {
+    await delay(20);
+    dedupeSigTask = await dedupeSigManager.store.get('dedupe-sig-task');
+  }
+  assert.equal(dedupeSigTask.status, 'blocked');
+  assert.equal(dedupeSigRuns, 2, 'must stop immediately when round 2 repeats the exact same verification gap');
+  assert.equal(dedupeSigTask.completionGate?.deduped, true);
+  assert.equal(dedupeSigTask.completionGate?.dedupeReason, 'duplicate-verification-signature');
+  await dedupeSigManager.close();
+
+  // --- Hard deduplication: external verify hook runs at most once per unchanged Git checkout fingerprint ---
+  const verifyRepoRoot = path.join(fixture, 'verify-dedupe-repo');
+  await mkdir(verifyRepoRoot, { recursive: true });
+  await execFileAsync('git', ['init'], { cwd: verifyRepoRoot });
+  await execFileAsync('git', ['config', 'user.email', 'test@example.com'], { cwd: verifyRepoRoot });
+  await execFileAsync('git', ['config', 'user.name', 'Test'], { cwd: verifyRepoRoot });
+  await writeFile(path.join(verifyRepoRoot, 'index.js'), 'export const v = 1;\n');
+  await execFileAsync('git', ['add', 'index.js'], { cwd: verifyRepoRoot });
+  await execFileAsync('git', ['commit', '-m', 'init'], { cwd: verifyRepoRoot });
+  let verifyHookCalls = 0;
+  let verifyAgentRuns = 0;
+  const verifyDedupeRuntime = {
+    async run() {
+      verifyAgentRuns += 1;
+      return {
+        agentId: 'agent-verify-dedupe',
+        runId: `run-verify-dedupe-${verifyAgentRuns}`,
+        status: 'finished',
+        text: 'completion-check: passed',
+        git: {}
+      };
+    },
+    async recover() { return { status: 'finished', text: 'x' }; },
+    async cancel() { return { cancelled: true }; },
+    async close() {},
+    async closeAll() {}
+  };
+  const verifyDedupeManager = new TaskManager({
+    root: verifyRepoRoot,
+    runtime: verifyDedupeRuntime,
+    validateProjectRuntime: false
+  });
+  await verifyDedupeManager.create({ id: 'verify-dedupe-task', requirement: '验证单次校验锁', workspace: { cwd: verifyRepoRoot } });
+  const verifyFn = async () => {
+    verifyHookCalls += 1;
+    return { passed: true, suite: 'unit' };
+  };
+  const firstVerified = await verifyDedupeManager.start('verify-dedupe-task', { verify: verifyFn });
+  assert.equal(firstVerified.status, 'completed');
+  assert.equal(verifyHookCalls, 1);
+  const secondVerified = await verifyDedupeManager.continue('verify-dedupe-task', '确认收口结论', { verify: verifyFn });
+  assert.equal(secondVerified.status, 'completed');
+  assert.equal(verifyAgentRuns, 2);
+  assert.equal(verifyHookCalls, 1, 'unchanged git checkout must not re-run verify hook');
+  assert.equal(secondVerified.result?.verification?.deduped, true);
+  await verifyDedupeManager.close();
 
   let checkpointPrompt = '';
   const checkpointRuntime = {

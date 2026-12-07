@@ -23,6 +23,7 @@ import path from 'node:path';
 import { discoverProjectTargets } from '../static-analysis/entryScope.js';
 import { BusinessBoundaryStore } from '../static-analysis/refinement/BusinessBoundaryStore.js';
 import { mergeMarkedBlock } from './globalEditorGuide.js';
+import { resolveAcceptanceConfig } from './projectAcceptanceStandard.js';
 
 const STALE_GENERATED_ROOT_DOCS = [
   'README.md',
@@ -264,6 +265,19 @@ async function mergeUpgradeConfig(root, profile, { dryRun, backupRoot }) {
   if (Object.hasOwn(next, 'e2e')) {
     delete next.e2e;
     details.push('移除旧版内置 e2e 配置块（E2E 统一收口至独立 bklog-e2e）');
+  }
+
+  // Ensure project acceptance gate & deduplication config exists
+  const resolvedAcceptance = resolveAcceptanceConfig(next);
+  if (JSON.stringify(next.acceptance ?? null) !== JSON.stringify(resolvedAcceptance)) {
+    next.acceptance = resolvedAcceptance;
+    details.push(`acceptance → ${resolvedAcceptance.precedence} (dedupeVerification=${resolvedAcceptance.dedupeVerification})`);
+  }
+  if (Array.isArray(next.gates) && !next.gates.includes('project_acceptance_gate')) {
+    const mergeIdx = next.gates.indexOf('merge_gate');
+    if (mergeIdx >= 0) next.gates.splice(mergeIdx, 0, 'project_acceptance_gate');
+    else next.gates.push('project_acceptance_gate');
+    details.push('gates +project_acceptance_gate');
   }
 
   // Record activeStack metadata for downstream skills & future upgrades

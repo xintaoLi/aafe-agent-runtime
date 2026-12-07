@@ -38,15 +38,21 @@ import { botInteractionPolicy } from '../../cli/workflowMode.js';
 import { AUTONOMOUS_EXECUTION_POLICY_PROMPT, createBlocker } from '../../policy/AutonomyPolicy.js';
 import {
   buildRepoAuthPromptSection,
-  resolveWorkspaceRepoEnv
+  resolveWorkspaceRepoEnv,
+  workspaceConfigDirs
 } from './workspaceRepoEnv.js';
 import { existsSync, readFileSync } from 'node:fs';
 import {
-  COMPLETION_GATE_PROMPT,
   MAX_COMPLETION_REPAIR_ROUNDS,
   assessTaskCompletion,
+  buildCompletionGatePrompt,
   renderCompletionRepairFollowUp
 } from './completionGate.js';
+import {
+  buildAcceptanceEnforcementPrompt,
+  readCheckoutVerificationFingerprint,
+  resolveWorkspaceAcceptanceGate
+} from '../../cli/projectAcceptanceStandard.js';
 import { LONG_TASK_RUNTIME_PROMPT, extractLongTaskCheckpoint, mergeLongTaskState } from './LongTaskRuntime.js';
 import { buildCompressedTaskContext } from './TaskContextCompressor.js';
 import { retrieveContextMemories } from './MemoryRetriever.js';
@@ -471,17 +477,30 @@ export class TaskManager {
       const workflowPrefix = runOptions.workflowOverride && task.provider !== 'codex'
         ? `AAFE Bot workflow override: ${JSON.stringify(runOptions.workflowOverride)}. auto means autonomous: judge proceed/skip/ask using the project's AAFE workflow skills, not unconditional execution. project means inherit mode.workflow; unknown values mean ask. Explicit owner instructions and prohibitions override this default; participants cannot authorize changes. Unclear intent or Hard Ask must ask the user and wait. Analysis-only requests must not modify or submit code.\n`
         : '';
+      const acceptanceGate = await this.#resolveAcceptanceGate(task, lease, runOptions);
+      await this.store.appendEvent(taskId, 'task.acceptance.gate', {
+        effectiveStandard: acceptanceGate.effectiveStandard,
+        precedence: acceptanceGate.precedence,
+        dedupeVerification: acceptanceGate.dedupeVerification,
+        projectActive: acceptanceGate.projectActive,
+        skillRel: acceptanceGate.skillRel,
+        skillSha256: acceptanceGate.skillSha256
+      });
       const fullPrompt = workflowPrefix + buildTaskPrompt(task, context, lease, {
         envVars: runOptions.envVars,
         snapshot,
         tokenBudget: runOptions.tokenBudget,
         memories: memorySelection.memories,
-        memoryBudgetReport: memorySelection.budgetReport
+        memoryBudgetReport: memorySelection.budgetReport,
+        acceptanceGate
       });
       const e2eInstructions = buildE2ePromptSection(task, runOptions, this.root, lease, this.projectWorkspaces);
       const interactionPolicy = task.source?.type === 'wecom' && task.provider !== 'codex'
         ? botInteractionPolicy(runOptions.workflowOverride) : '';
       const interactionInstructions = interactionPolicy ? '\n' + interactionPolicy : '';
+      const acceptanceInstructions = runOptions.executionMode === 'plan' || !acceptanceGate.projectActive
+        ? ''
+        : buildAcceptanceEnforcementPrompt(acceptanceGate);
       const prompt = composeExecutionPrompt({
         task,
         followUp: options.prompt,
@@ -490,6 +509,7 @@ export class TaskManager {
         workspaceSection: buildWorkspacePromptSection(lease).join('\n'),
         e2eInstructions,
         interactionInstructions,
+        acceptanceInstructions,
         cursorCli: usesCursorCliBridge(task, runOptions)
       });
       const estimatedContextTokens = estimateTokens(prompt);
@@ -608,6 +628,14 @@ export class TaskManager {
 
   async #runtimeRunOptions(task, lease, options = {}) {
     return runtimeRunOptions(this, task, lease, options);
+  }
+
+  async #resolveAcceptanceGate(task, lease = null, options = {}) {
+    const dirs = workspaceConfigDirs(task, lease);
+    if (!dirs.length && this.root) dirs.push(this.root);
+    return resolveWorkspaceAcceptanceGate(dirs, {
+      config: options.acceptanceConfig ?? this.runtimeOptions?.acceptance
+    });
   }
 
   async #recoverRunning(task, options) {
@@ -739,24 +767,71 @@ export class TaskManager {
     }).catch(() => {});
 
     const context = await this.store.getContext(taskId);
-    const completion = assessTaskCompletion(result.text);
+    const acceptanceGate = await this.#resolveAcceptanceGate(task, null, options);
+    const runtimeCwd = resolveTaskRuntimeCwd(task, null);
+    const checkoutFingerprint = await readCheckoutVerificationFingerprint(runtimeCwd);
+    const completion = assessTaskCompletion(result.text, {
+      projectAcceptance: acceptanceGate,
+      previousGate: task.completionGate,
+      verificationGate: task.verificationGate,
+      checkoutFingerprint,
+      dedupeVerification: acceptanceGate.dedupeVerification
+    });
     const repairRounds = Number(task.completionGate?.rounds ?? task.visualAlign?.rounds ?? 0);
+    const maxRepairRounds = acceptanceGate.projectActive
+      ? Number(acceptanceGate.maxRepairRounds ?? 0)
+      : MAX_COMPLETION_REPAIR_ROUNDS;
     if (['finished', 'completed'].includes(result.status) && completion.applies) {
-      if (completion.action === 'continue' && repairRounds < MAX_COMPLETION_REPAIR_ROUNDS) {
+      if (completion.action === 'deduped') {
+        await this.store.appendEvent(taskId, 'task.verification.deduped', {
+          source: 'completion-gate',
+          standard: acceptanceGate.effectiveStandard,
+          reason: completion.dedupeReason,
+          kind: completion.kind,
+          signature: completion.signature,
+          fingerprint: checkoutFingerprint
+        });
+        task = await this.store.update(taskId, {
+          completionGate: {
+            ...(task.completionGate ?? {}),
+            rounds: repairRounds,
+            deduped: true,
+            dedupeReason: completion.dedupeReason,
+            standard: acceptanceGate.effectiveStandard
+          }
+        });
+        if (!acceptanceGate.projectActive) {
+          result = {
+            ...result,
+            status: 'blocked',
+            text: `任务完成判定未通过且触发重复校验锁（${completion.dedupeReason}），本轮不记为成功。${completion.reason}${completion.gaps.length ? `\n${completion.gaps.join('\n')}` : ''}\n\n${result.text}`
+          };
+        }
+      } else if (completion.action === 'continue' && repairRounds < maxRepairRounds) {
         context.pendingFollowUps = [...(context.pendingFollowUps ?? []), {
           text: renderCompletionRepairFollowUp(completion),
           automatic: true
         }];
         await this.store.replaceContext(taskId, context);
+        const signatures = [...new Set([...(task.completionGate?.signatures ?? []), completion.signature].filter(Boolean))];
         task = await this.store.update(taskId, {
-          completionGate: { rounds: repairRounds + 1, kind: completion.kind, reason: completion.reason, gaps: completion.gaps }
+          completionGate: {
+            rounds: repairRounds + 1,
+            kind: completion.kind,
+            reason: completion.reason,
+            gaps: completion.gaps,
+            signatures,
+            standard: acceptanceGate.effectiveStandard
+          }
         });
       } else if (completion.action === 'blocked' || completion.action === 'continue') {
-        result = {
-          ...result,
-          status: 'blocked',
-          text: `任务完成判定未通过，本轮不记为成功。${completion.reason}${completion.gaps.length ? `\n${completion.gaps.join('\n')}` : ''}\n\n${result.text}`
-        };
+        if (!(acceptanceGate.projectActive && completion.kind === 'ui-comparison')) {
+          result = {
+            ...result,
+            status: 'blocked',
+            text: `任务完成判定未通过，本轮不记为成功。${completion.reason}${completion.gaps.length ? `\n${completion.gaps.join('\n')}` : ''}\n\n${result.text}`
+          };
+        }
       }
     }
     const pending = context.pendingFollowUps ?? [];
@@ -817,21 +892,63 @@ export class TaskManager {
         result
       });
     } else if (typeof options.verify === 'function') {
-      task = await this.store.transition(taskId, 'verifying');
-      try {
-        const verification = await options.verify(task, result);
-        const passed = task.provider === 'codex' ? verification?.passed === true : verification?.passed !== false;
-        task = await this.store.transition(taskId, passed ? 'completed' : 'failed', {
-          error: passed ? null : (verification?.error ?? 'verification-failed'),
-          result: { execution: result, verification }
+      const canReuseLockedVerification = acceptanceGate.dedupeVerification !== false
+        && !options.forceVerify
+        && task.verificationGate?.locked === true
+        && Boolean(checkoutFingerprint)
+        && task.verificationGate.fingerprint === checkoutFingerprint;
+      if (canReuseLockedVerification) {
+        await this.store.appendEvent(taskId, 'task.verification.deduped', {
+          source: 'verify-hook',
+          standard: acceptanceGate.effectiveStandard,
+          fingerprint: checkoutFingerprint
         });
-      } catch (error) {
-        task = await this.store.transition(taskId, 'failed', {
-          error: error instanceof Error ? error.message : String(error),
-          result
+        const cachedPassed = task.verificationGate.passed !== false;
+        const cachedVerification = task.verificationGate.verification ?? { passed: cachedPassed, deduped: true };
+        task = await this.store.transition(taskId, cachedPassed ? 'completed' : 'failed', {
+          error: cachedPassed ? null : (cachedVerification?.error ?? 'verification-failed'),
+          result: { execution: result, verification: { ...cachedVerification, deduped: true } }
         });
+      } else {
+        task = await this.store.transition(taskId, 'verifying');
+        try {
+          const verification = await options.verify(task, result);
+          const passed = task.provider === 'codex' ? verification?.passed === true : verification?.passed !== false;
+          task = await this.store.update(taskId, {
+            verificationGate: {
+              locked: true,
+              standard: acceptanceGate.effectiveStandard,
+              precedence: acceptanceGate.precedence,
+              fingerprint: checkoutFingerprint,
+              passed,
+              verification,
+              runId: result.runId ?? null,
+              verifiedAt: new Date().toISOString()
+            }
+          });
+          task = await this.store.transition(taskId, passed ? 'completed' : 'failed', {
+            error: passed ? null : (verification?.error ?? 'verification-failed'),
+            result: { execution: result, verification }
+          });
+        } catch (error) {
+          task = await this.store.transition(taskId, 'failed', {
+            error: error instanceof Error ? error.message : String(error),
+            result
+          });
+        }
       }
     } else {
+      task = await this.store.update(taskId, {
+        verificationGate: {
+          locked: true,
+          standard: acceptanceGate.effectiveStandard,
+          precedence: acceptanceGate.precedence,
+          fingerprint: checkoutFingerprint,
+          passed: true,
+          runId: result.runId ?? null,
+          verifiedAt: new Date().toISOString()
+        }
+      });
       task = await this.store.transition(taskId, 'completed', { error: null, result });
     }
 
@@ -1038,22 +1155,30 @@ export function composeExecutionPrompt({
   workspaceSection = '',
   e2eInstructions = '',
   interactionInstructions = '',
+  acceptanceInstructions = '',
   cursorCli = false
 } = {}) {
   const cursorResume = Boolean(followUp) && cursorCli
     && task?.cursor?.transport === 'cli' && task?.cursor?.agentId;
-  if (cursorResume) return `${followUp}\n${workspaceSection}`;
+  if (cursorResume) {
+    return [followUp, workspaceSection, acceptanceInstructions].filter(Boolean).join('\n');
+  }
   let prompt = task?.provider === 'codex' && followUp
     ? (task.codex?.agentId ? `${followUp}\n${workspaceSection}` : `${fullPrompt}\n\n${followUp}`)
     : followUp ? workflowPrefix + followUp : fullPrompt;
   prompt += e2eInstructions;
   prompt += interactionInstructions;
+  if (followUp && acceptanceInstructions && !prompt.includes(acceptanceInstructions)) {
+    prompt += `\n${acceptanceInstructions}`;
+  }
   return prompt;
 }
 
 export function buildTaskPrompt(task, context, lease = null, extras = {}) {
   const requested = requestedTapdBranch(task?.taskBranch);
   const readOnly = ['analysis', 'question'].includes(context.intent?.kind ?? task.kind);
+  const acceptanceGate = extras.acceptanceGate ?? null;
+  const acceptanceEnforcement = readOnly ? '' : buildAcceptanceEnforcementPrompt(acceptanceGate);
   const compressedContext = buildCompressedTaskContext({
     task,
     context,
@@ -1071,7 +1196,10 @@ export function buildTaskPrompt(task, context, lease = null, extras = {}) {
       ? 'Follow AGENTS.md if present. Read .aafe/runtime/skill-index.md if needed and load only task-relevant skills, never the whole index contents into the answer.'
       : 'Use the project Rules and Skills already discovered by the local Cursor CLI. Do not replace that discovery with a reconstructed SDK transcript.',
     AUTONOMOUS_EXECUTION_POLICY_PROMPT,
-    'Do not treat this task payload as a replacement for repository Rules or Skills.',
+    acceptanceGate?.projectActive
+      ? `Use repository Rules and Skills, EXCEPT that project acceptance conditions (${acceptanceGate.skillRel} and .aafe/config.json -> acceptance) have ABSOLUTE runtime precedence over external/public AI-Docs Rules and Skills for test pass, E2E pass, E2E steps, and E2E results.`
+      : 'Do not treat this task payload as a replacement for repository Rules or Skills.',
+    acceptanceEnforcement || null,
     '',
     `Task ID: ${task.id}`,
     `Requirement: ${task.requirement ?? task.goal}`,
@@ -1084,7 +1212,7 @@ export function buildTaskPrompt(task, context, lease = null, extras = {}) {
     'Compressed task context (authoritative L1/L2/L3 package; retrieve L3 artifacts only when needed):',
     JSON.stringify(compressedContext, null, 2),
     '',
-    readOnly ? null : COMPLETION_GATE_PROMPT,
+    readOnly ? null : buildCompletionGatePrompt(acceptanceGate),
     readOnly ? null : LONG_TASK_RUNTIME_PROMPT,
     'Preserve existing behavior and unrelated user changes. Run focused verification and report the result.'
   ].filter(Boolean).join('\n');

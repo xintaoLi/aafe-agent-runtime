@@ -42,6 +42,7 @@ export const defaultGates = {
   pattern_enablement_gate: { requires: ['pattern_decision'] },
   pattern_gate: { requires: ['pattern_problems', 'pattern_composition', 'pattern_anti_patterns'] },
   implementation_gate: { requires: ['risk_review', 'extension_points'] },
+  project_acceptance_gate: { requires: ['acceptance_decision'] },
   merge_gate: { requires: ['critic_pass'] }
 };
 
@@ -72,6 +73,27 @@ export const defaultPipelines = {
 };
 
 export const defaultSkills = {
+  'project-acceptance-gate': {
+    async run(context) {
+      const cfg = context.input?.acceptance ?? context.projectContext?.config?.acceptance ?? {};
+      const precedence = cfg.precedence === 'public' ? 'public' : 'project-over-public';
+      const dedupeVerification = cfg.dedupeVerification !== false;
+      return {
+        status: 'pass',
+        summary: `Acceptance gate locked: precedence=${precedence}, dedupeVerification=${dedupeVerification}`,
+        artifacts: {
+          acceptance_decision: {
+            enabled: cfg.enabled !== false,
+            precedence,
+            dedupeVerification,
+            suppressPublicVisualLoop: cfg.suppressPublicVisualLoop !== false
+          }
+        },
+        risks: [],
+        nextHints: []
+      };
+    }
+  },
   'sdd-gate': {
     async run(context) {
       const configured = context.input?.sdd?.enabled !== false;

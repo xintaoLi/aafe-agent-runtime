@@ -16,6 +16,13 @@ import {
   taskCompletionImpactRuleMdc
 } from './completionImpactRules.js';
 import {
+  bklogWebV3AcceptanceSkill,
+  defaultAcceptanceConfig,
+  isBklogWebV3Root,
+  projectAcceptancePrecedenceMarkdown,
+  resolveAcceptanceConfig
+} from './projectAcceptanceStandard.js';
+import {
   requirementIntakeAnalysisSkillContent,
   requirementIntakeProjectRuleMdc,
   requirementIntakeRuleMdc
@@ -223,7 +230,8 @@ async function writeConfig(root, _detection, options, plan) {
       }
     },
     sdd: defaultSDDConfig(),
-    gates: ['sdd_gate', 'ddd_enablement_gate', 'ddd_gate', 'architecture_gate', 'pattern_enablement_gate', 'pattern_gate', 'implementation_gate', 'merge_gate']
+    acceptance: defaultAcceptanceConfig(),
+    gates: ['sdd_gate', 'ddd_enablement_gate', 'ddd_gate', 'architecture_gate', 'pattern_enablement_gate', 'pattern_gate', 'implementation_gate', 'project_acceptance_gate', 'merge_gate']
   };
 
   config.repo = resolveRepoConfig(existingConfig, options.repoConfig ?? {});
@@ -266,6 +274,13 @@ async function writeConfig(root, _detection, options, plan) {
     root: options.sddRoot,
     schema: options.sddSchema,
     approvalRequired: options.sddApprovalRequired
+  });
+
+  config.acceptance = resolveAcceptanceConfig(existingConfig, {
+    ...(options.acceptanceConfig ?? {}),
+    enabled: options.acceptanceConfig?.enabled ?? options.acceptanceEnabled,
+    precedence: options.acceptanceConfig?.precedence ?? options.acceptancePrecedence,
+    dedupeVerification: options.acceptanceConfig?.dedupeVerification ?? options.dedupeVerification
   });
 
   config.agent = resolveAgentModeConfig(existingConfig, {
@@ -535,6 +550,14 @@ async function writeProjectKnowledgeScaffold(root, detection, options) {
     await writeIfAllowed(
       path.join(root, `.aafe/runtime/project-skills/${domain}/SKILL.md`),
       content,
+      preserve
+    );
+  }
+
+  if (await isBklogWebV3Root(root)) {
+    await writeIfAllowed(
+      path.join(root, '.aafe/runtime/project-skills/acceptance/SKILL.md'),
+      bklogWebV3AcceptanceSkill(),
       preserve
     );
   }
@@ -827,6 +850,8 @@ It is the thin routing protocol for project knowledge. Project-specific knowledg
 
 ${taskSpineMarkdown('.aafe/runtime')}
 
+${projectAcceptancePrecedenceMarkdown('.aafe/runtime')}
+
 ## On-demand project skill loading
 
 Load only the domain skill that matches the current task. Common domain hints:
@@ -840,6 +865,7 @@ Load only the domain skill that matches the current task. Common domain hints:
 - quoted chat records / production URLs / “分析这里的问题” -> \`.aafe/runtime/skills/incident-context-analysis.md\`
 - UI/UX design / 视觉改版 / 设计稿还原 / 交互设计 / 设计系统 / 原生适配 / 视觉验收 -> \`.aafe/runtime/ui-design/app-design-orchestrator/SKILL.md\`；按需加载对应设计技能，不因普通 UI 代码定位加载整包
 - conventions / coding patterns / lint / tests -> coding-patterns or conventions skill
+- tests / e2e / 通过标准 / 验收 -> \`.aafe/runtime/project-skills/acceptance/SKILL.md\` when that file exists; it replaces the AI-Docs public standard for test pass, E2E pass, E2E steps, and E2E results
 - knowledge update / project skill maintenance / self-growing docs -> self-update skill
 
 ## DDD is opt-in
@@ -1013,6 +1039,9 @@ function gates() {
     requires:
       - risk_review
       - extension_points
+  project_acceptance_gate:
+    requires:
+      - acceptance_decision
   merge_gate:
     requires:
       - critic_pass

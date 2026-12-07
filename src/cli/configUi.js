@@ -30,6 +30,7 @@ import { resolveWorkflowModeConfig } from './workflowMode.js';
 import { resolveSubmitConfig } from './submitConfig.js';
 import { resolveRepoConfig } from './repoConfig.js';
 import { defaultTapdConfigTemplate } from './tapdConfig.js';
+import { resolveAcceptanceConfig } from './projectAcceptanceStandard.js';
 
 const CONFIG_FILE = '.aafe/config.json';
 const DEFAULT_HOST = '127.0.0.1';
@@ -158,6 +159,7 @@ export function buildConfigForm(projectConfig = {}) {
   return {
     workflow: resolveWorkflowModeConfig(projectConfig).workflow,
     submitCli: resolveSubmitConfig(projectConfig).cli,
+    acceptance: resolveAcceptanceConfig(projectConfig),
     repo: resolveRepoConfig(projectConfig),
     agent: {
       enabled: agent.enabled === true,
@@ -189,6 +191,7 @@ export function applyConfigForm(existing = {}, form = {}) {
   const next = { ...existing };
   next.mode = resolveWorkflowModeConfig(existing, { workflow: form.workflow });
   next.submit = resolveSubmitConfig(existing, { cli: form.submitCli ?? form.submit?.cli });
+  next.acceptance = resolveAcceptanceConfig(existing, form.acceptance ?? {});
   next.repo = resolveRepoConfig(existing, form.repo ?? {});
 
   const agentForm = form.agent ?? {};
@@ -250,6 +253,7 @@ function managedPreview(config) {
   return {
     mode: config.mode ?? null,
     submit: config.submit ?? null,
+    acceptance: config.acceptance ?? null,
     repo: config.repo ?? null,
     agent: config.agent ?? null,
     tapd: config.tapd ?? null

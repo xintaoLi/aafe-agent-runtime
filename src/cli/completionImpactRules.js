@@ -1,4 +1,5 @@
 import { workflowModeGatePreamble, workflowModeSkillNote } from './workflowModeRules.js';
+import { projectAcceptancePrecedenceMarkdown } from './projectAcceptanceStandard.js';
 
 export function taskCompletionImpactRuleMdc(ctx = {}) {
   // Editor adapters are thin pointers; detailed protocol lives in `.aafe/runtime/rules/` + skills.
@@ -74,6 +75,7 @@ ${workflowModeGatePreamble(agentPrefix)}
 - 若发现会影响正确性、可维护性、边界处理或用户体验的低风险改进项，先简要说明并完成必要改进；改进后重新回到本 Gate。
 - 若没有明确改进项，记录「暂无明显改进空间」，再进入影响分析 / 自测询问。
 - 不为凑流程做无关重构；发现会扩大范围或需要产品取舍的改进项，按 Plan / Hard Ask 处理。
+- 项目已有 \`${agentPrefix}/project-skills/acceptance/SKILL.md\` 且功能或 token 已按该标准通过时，像素差和公共还原度未闭合不是改进项，不得为此再改代码。
 
 ## 条件询问（仅「涉及代码变更」时）
 
@@ -282,6 +284,8 @@ Companion: \`${prefix}/skills/architecture-impact-test-forecast.md\` (impact) �
 ${workflowModeSkillNote(prefix)}
 
 E2E / 浏览器缺本次 URL 时，即使 \`mode.workflow=autonomous\` 也必须 Hard Ask，禁止猜地址。
+
+${projectAcceptancePrecedenceMarkdown(prefix)}
 
 ## Goal
 
