@@ -53,12 +53,14 @@ import {
 } from './workflowModeRules.js';
 import { AGENTS_CONFIG_FILE, defaultAgentsConfig } from '../agent-platform/config/agentsConfig.js';
 import { syncGlobalEditorGuides } from './globalEditorGuide.js';
+import { writeUpdateCheckScript } from './updateCheckScript.js';
 
 export async function bootstrapProject(root, detection, options = {}) {
   const beforeWrite = await runMigrations(root);
   const plan = createTemplatePlan(detection, options);
   await writeRuntime(root, detection, options, plan);
   await writeConfig(root, detection, options, plan);
+  await writeUpdateCheckScript(root, options);
   // Last on purpose. Migrations retire superseded files and drop legacy config
   // keys, so they have to see the finished layout: the replacement tree must
   // already exist before its predecessor is removed, and `writeConfig` merges
@@ -305,6 +307,15 @@ async function writeConfig(root, _detection, options, plan) {
 
   if (existingConfig.upgrade) {
     config.upgrade = existingConfig.upgrade;
+  }
+
+  const preservedLastUpdateTime = options.lastUpdateTime ?? existingConfig['last-update-time'];
+  if (typeof preservedLastUpdateTime === 'string' && preservedLastUpdateTime.trim()) {
+    config['last-update-time'] = preservedLastUpdateTime.trim();
+  }
+  const preservedLastRuntimeVersion = options.lastRuntimeVersion ?? existingConfig['last-runtime-version'];
+  if (typeof preservedLastRuntimeVersion === 'string' && preservedLastRuntimeVersion.trim()) {
+    config['last-runtime-version'] = preservedLastRuntimeVersion.trim();
   }
 
   if (options.workspaceLayout?.layeredEditors) {

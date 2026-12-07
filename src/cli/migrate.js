@@ -402,6 +402,20 @@ export const MIGRATIONS = [
         }
       }
     }
+  },
+
+  {
+    id: 'cleanup-obsolete-analyze-runs',
+    title: '清理项目目录内遗留的 analyze/runs 运行历史目录',
+    async detect({ root }) {
+      const changes = await collectObsoleteAnalyzeRunsChanges(root);
+      return changes.length > 0 ? { changes } : null;
+    },
+    async apply({ root }, plan) {
+      for (const change of plan.changes) {
+        await rm(path.resolve(root, change.from), { recursive: true, force: true });
+      }
+    }
   }
 ];
 
@@ -837,6 +851,36 @@ async function walkLegacyE2eCursorAdapters(dir, root, acc = []) {
     }
   }
   return acc;
+}
+
+async function collectObsoleteAnalyzeRunsChanges(root) {
+  const changes = [];
+  const seen = new Set();
+  const candidates = ['.aafe/analyze/runs', '.aafe/runs'];
+  const config = await readJson(path.join(root, CONFIG_FILE));
+  const analyzeOutput = typeof config?.analyze?.output === 'string'
+    ? config.analyze.output.trim().replace(/\/+$/, '')
+    : '';
+  if (analyzeOutput) {
+    const customRuns = path.posix.join(analyzeOutput.split(path.sep).join('/'), 'runs');
+    if (!candidates.includes(customRuns)) candidates.push(customRuns);
+  }
+  for (const rel of candidates) {
+    if (seen.has(rel)) continue;
+    seen.add(rel);
+    const full = path.resolve(root, rel);
+    const resolvedRoot = path.resolve(root);
+    if (full !== resolvedRoot && !full.startsWith(`${resolvedRoot}${path.sep}`)) continue;
+    if (await pathExists(full)) {
+      changes.push({
+        action: 'remove',
+        from: rel,
+        to: null,
+        detail: '运行历史默认改为内存态，清理项目内遗留的 runs 目录'
+      });
+    }
+  }
+  return changes;
 }
 
 async function pathExists(target) {

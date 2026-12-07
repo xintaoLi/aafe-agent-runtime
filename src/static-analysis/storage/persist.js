@@ -76,7 +76,7 @@ const LEGACY_MODULE_FILES = [
  * E2E reports/auth, planner run history, and incrementally refined business
  * boundaries live beside analysis facts.
  */
-export const PRESERVED_ANALYZE_OUTPUT_DIRS = ['e2e', 'runs', 'tasks', 'refinements'];
+export const PRESERVED_ANALYZE_OUTPUT_DIRS = ['tasks', 'refinements'];
 
 export class AnalysisStorage {
   plan(context) {
@@ -376,7 +376,7 @@ export class AnalysisStorage {
 
 /**
  * Force-refresh analyze output: drop stale facts from older layouts, then
- * the caller rewrites the current tree. `e2e/` and `runs/` stay put.
+ * the caller rewrites the current tree. `tasks/` and `refinements/` stay put.
  *
  * @param {string} outAbs absolute analyze.output path
  * @returns {Promise<{ removed: string[] }>}

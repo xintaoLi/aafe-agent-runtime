@@ -124,7 +124,7 @@ export async function createAgentPlatform(root, options = {}) {
     policies: { ...agentsConfig.policies, ...(options.policies ?? {}), ...(options.constraints ?? {}) },
     root,
     output,
-    write: options.write !== false,
+    write: options.write === true,
     knowledge,
     projectContext,
     onEvent: options.onEvent

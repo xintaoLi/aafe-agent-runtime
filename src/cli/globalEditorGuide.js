@@ -525,20 +525,22 @@ export function renderGlobalSkillMarkdown(ctx, editorLabel = 'Cursor') {
 }
 
 export function renderCursorGlobalRuleMdc(ctx) {
+  const agentsPath = path.join(ctx.installRoot, 'AGENTS.md');
   return [
     '---',
-    `description: ${ctx.displayLabel} 全局入口与 SKILL 指引（处理 ${ctx.displayLabel} / ${ctx.slug} 相关任务时按需加载）`,
-    'alwaysApply: false',
+    `description: ${ctx.displayLabel} 全局必读约束与 SKILL 指引（处理 ${ctx.displayLabel} / ${ctx.slug} 相关任务时强制触发）`,
+    'alwaysApply: true',
     '---',
     '',
-    `# ${ctx.displayLabel} 全局入口与 SKILL 指针`,
+    `# ${ctx.displayLabel} 全局触发约束与 SKILL 指针`,
     '',
-    `处理 \`${ctx.displayLabel}\`（\`${ctx.installRoot}\`）相关任务时：`,
+    `凡涉及 \`${ctx.displayLabel}\`（\`${ctx.installRoot}\`）的任何开发、排查、评审或提交任务，**必须先读取并严格遵守** \`${agentsPath}\` 中的全部约束：`,
     ...(ctx.primaryEntry ? [`- 默认主开发入口：\`${ctx.primaryEntry}\``] : []),
-    `- 首读项目入口：\`${path.join(ctx.installRoot, 'AGENTS.md')}\` 与 \`${path.join(ctx.installRoot, '.aafe/runtime/project.md')}\``,
-    `- 首读 SKILL 入口：\`${path.join(ctx.installRoot, '.aafe/runtime/skill-index.md')}\``,
-    `- 架构定位与模块边界：\`${path.join(ctx.installRoot, '.aafe/runtime/skills/project-architecture-locator.md')}\`（产物 \`${ctx.analyzeOutput}/\`）`,
-    `- 完整全局 Skill 指引：\`~/.cursor/skills/${ctx.skillName}/SKILL.md\``,
+    `- **必读模块约束入口**：\`${agentsPath}\`（含多包边界、架构分层、设计系统、数据保护红线与外部 E2E 边界）`,
+    `- **AAFE 项目知识路由**：\`${path.join(ctx.installRoot, '.aafe/runtime/project.md')}\``,
+    `- **首读 SKILL 入口**：\`${path.join(ctx.installRoot, '.aafe/runtime/skill-index.md')}\``,
+    `- **架构定位与模块边界**：\`${path.join(ctx.installRoot, '.aafe/runtime/skills/project-architecture-locator.md')}\`（产物 \`${ctx.analyzeOutput}/\`）`,
+    `- **完整全局 Skill 指引**：\`~/.cursor/skills/${ctx.skillName}/SKILL.md\``,
     ''
   ].join('\n');
 }
@@ -548,12 +550,14 @@ export function renderCodexAgentsBlock(ctx) {
   const topSkills = [...ctx.skillEntries]
     .sort((a, b) => (priorityOrder[a.kind] ?? 9) - (priorityOrder[b.kind] ?? 9))
     .slice(0, 12);
+  const agentsPath = path.join(ctx.installRoot, 'AGENTS.md');
   const lines = [
     markerStart(ctx.slug),
-    `## ${ctx.displayLabel} 全局入口与 SKILL 指引`,
+    `## ${ctx.displayLabel} 全局必读约束与 SKILL 指引`,
     '',
-    `> 由 \`@aafe/agent-runtime\` 自动维护；在全局会话涉及 \`${ctx.displayLabel}\` 时，优先通过以下入口定位项目与按需加载 Skills。`,
+    `> 由 \`@aafe/agent-runtime\` 自动维护；凡在全局会话中涉及 \`${ctx.displayLabel}\`（\`${ctx.installRoot}\`）的任务，**必须先读取并严格遵守 \`${agentsPath}\`** 中的全部约束（多包边界、架构分层、设计系统、数据保护红线与外部 E2E 边界），再按需加载以下 Skills。`,
     '',
+    `- **必读模块 AGENTS.md**：\`${agentsPath}\``,
     `- **项目路径**：\`${ctx.installRoot}\``,
     ...(ctx.primaryEntry ? [`- **默认主入口**：\`${ctx.primaryEntry}\`${ctx.analyzeEntrypoints.length ? `（启动入口：${ctx.analyzeEntrypoints.slice(0, 3).map((ep) => `\`${ep}\``).join('、')}）` : ''}`] : []),
     `- **项目入口文档**：${ctx.entryDocs.slice(0, 4).map((d) => `\`${d.absPath}\``).join('；') || `\`${ctx.installRoot}\``}`,
@@ -569,7 +573,7 @@ export function renderCodexAgentsBlock(ctx) {
   }
 
   lines.push(
-    '- **业务边界持续完善**：日常开发可通过 `aafe analyze gaps` / `aafe analyze refine --diff` 增量完善模块业务边界（`--with-e2e` 仅写入仓库外 E2E 目录，禁止写入产品仓库）。',
+    '- **业务边界持续完善**：日常开发可通过 `aafe analyze gaps` / `aafe analyze refine --diff` 增量完善模块业务边界；E2E 用例与 Mock 统一通过外部 `bklog-e2e enrich-boundary` 维护，严禁写入产品仓库。',
     markerEnd(ctx.slug),
     ''
   );

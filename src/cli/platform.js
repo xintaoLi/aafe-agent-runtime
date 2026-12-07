@@ -518,7 +518,7 @@ async function tracePlan(platform, task) {
 async function executeTask(root, task, options, constraints = {}) {
   const effectiveRoot = options.projectRoot ? path.resolve(options.projectRoot) : root;
   const platform = await createAgentPlatform(effectiveRoot, {
-    write: options.write !== false,
+    write: options.write === true,
     constraints,
     ideAgent: options.ideAgent,
     host: options.host,
@@ -567,6 +567,7 @@ export function parsePlatformArgs(args = []) {
   for (const arg of args) {
     if (arg === '--dry-run') { options.dryRun = true; continue; }
     if (arg === '--no-write') { options.write = false; continue; }
+    if (arg === '--persist-run' || arg === '--write-run') { options.write = true; continue; }
     if (arg === '--no-ide-agent') { options.ideAgent = false; continue; }
     if (arg === '--cursor') { options.agent = 'cursor'; continue; }
     if (arg.startsWith('--agent=')) { options.agent = arg.slice('--agent='.length).toLowerCase(); continue; }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readdir, readFile, writeFile, rm, utimes } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, stat, writeFile, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -1023,7 +1023,31 @@ try {
   assert.ok(verdicts.rejected.has('feature:wrong'));
   assert.ok(verdicts.weak.has('feature:groundless'));
 
-  // --- run store list / replay ----------------------------------------------
+  // --- default orchestrator keeps runs in memory without creating <output>/runs ---
+  const ephemeralRoot = await mkdtemp(path.join(tmpdir(), 'aafe-ephemeral-run-'));
+  const ephemeralOrchestrator = new AgentOrchestrator({
+    registry,
+    planner: new RulePlanner(),
+    providers: {
+      local: new LocalAgentProvider({
+        'impact-analyzer': new ImpactAnalyzerAgent({ knowledge }),
+        'knowledge-validator': new KnowledgeValidatorAgent({ knowledge }),
+        'context-agent': new ContextAgent({ knowledge })
+      })
+    },
+    root: ephemeralRoot,
+    output: '.aafe/analyze',
+    knowledge
+  });
+  const ephemeralRun = await ephemeralOrchestrator.execute(createTask({
+    kind: 'requirement', goal: '增加用户手机号搜索', requirement: '增加用户手机号搜索'
+  }));
+  assert.equal(ephemeralRun.status, 'complete');
+  assert.equal((await listRuns(ephemeralRoot, '.aafe/analyze')).length, 0);
+  await assert.rejects(() => stat(path.join(ephemeralRoot, '.aafe/analyze/runs')));
+  await rm(ephemeralRoot, { recursive: true, force: true });
+
+  // --- run store list / replay (explicit write: true) -----------------------
   const persisted = new AgentOrchestrator({
     registry,
     planner: new RulePlanner(),

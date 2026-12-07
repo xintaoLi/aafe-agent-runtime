@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { bootstrapProject } from './bootstrap.js';
@@ -14,6 +15,7 @@ import { resolveWorkspaceLayout } from './workspace.js';
 
 const execFileAsync = promisify(execFile);
 const packageJsonUrl = new URL('../../package.json', import.meta.url);
+export const AGENTS_UPDATE_MAX_AGE_DAYS = 7;
 
 export async function runUpdateCommand(args = []) {
   const options = parseUpdateOptions(args);
@@ -26,10 +28,64 @@ export async function runUpdateCommand(args = []) {
     return;
   }
 
-  await updateCurrentProjectFromInstalledRuntime({ ...options, packageName, currentVersion });
+  const { _workspaceLayout, ...report } = await updateCurrentProjectFromInstalledRuntime({ ...options, packageName, currentVersion });
+  console.log(JSON.stringify(report, null, 2));
+  if (report.status === 'fail') process.exitCode = 1;
+}
+
+export async function runUpdateAiCommand(args = []) {
+  const options = parseUpdateAiOptions(args);
+  const manifest = JSON.parse(await readFile(packageJsonUrl, 'utf8'));
+  const packageName = options.packageName ?? manifest.name;
+  const currentVersion = manifest.version;
+  const installRoot = options.root ? path.resolve(options.root) : process.cwd();
+
+  if (options.checkOnly) {
+    const checkReport = await checkAgentsUpdateStatus(installRoot, {
+      ...options,
+      packageName,
+      currentVersion
+    });
+    console.log(JSON.stringify(checkReport, null, 2));
+    return;
+  }
+
+  const report = await updateCurrentProjectFromInstalledRuntime({
+    ...options,
+    root: installRoot,
+    packageName,
+    currentVersion,
+    commandName: 'aafe update-ai'
+  });
+
+  const timestamp = options.timestamp ?? formatAgentsUpdateDate(new Date());
+  const configUpdate = options.updateTimestamp === false
+    ? { updated: false, skipped: true, reason: 'disabled-by-flag', file: null, lastUpdateTime: null }
+    : await updateConfigLastUpdateTime(installRoot, {
+      timestamp,
+      currentVersion,
+      configFile: options.configFile,
+      dryRun: options.dryRun
+    });
+
+  const moduleLabel = resolveAgentsModuleLabel(installRoot, report._workspaceLayout);
+  const completionMessage = `${moduleLabel} 已经完成AGENTS更新`;
+  const { _workspaceLayout, ...publicReport } = report;
+
+  const finalReport = {
+    ...publicReport,
+    command: 'aafe update-ai',
+    nonInteractiveDefaults: true,
+    configUpdate,
+    lastUpdateTime: configUpdate.lastUpdateTime ?? null,
+    completionMessage
+  };
+  console.log(JSON.stringify(finalReport, null, 2));
+  if (finalReport.status === 'fail') process.exitCode = 1;
 }
 
 async function updateCurrentProjectFromInstalledRuntime(options) {
+  const installRoot = options.root ? path.resolve(options.root) : process.cwd();
   const updateOptions = {
     yes: true,
     sync: true,
@@ -48,18 +104,21 @@ async function updateCurrentProjectFromInstalledRuntime(options) {
   });
 
   if (options.dryRun) {
-    console.log(JSON.stringify({
+    const configured = await readProjectConfig(installRoot);
+    const detection = await detectProject(installRoot);
+    const workspaceLayout = await resolveWorkspaceLayout(installRoot, resolveEditors(options, configured, detection));
+    return {
       status: 'pass',
       updated: false,
       dryRun: true,
       mode: 'project-runtime',
-      migration: await runMigrations(process.cwd(), { dryRun: true }),
+      migration: await runMigrations(installRoot, { dryRun: true }),
       mergeUpgrade: options.mergeUpgrade === false
         ? { status: 'skipped', reason: 'disabled-by-flag', changedCount: 0, actions: [] }
-        : await runMergeUpgrade(process.cwd(), { phase: 'all', dryRun: true }),
+        : await runMergeUpgrade(installRoot, { phase: 'all', dryRun: true }),
       package: options.packageName,
       currentVersion: options.currentVersion,
-      command: 'aafe update',
+      command: options.commandName ?? 'aafe update',
       planned: {
         refreshGeneratedRuntime: true,
         refreshSkillIndex: true,
@@ -91,12 +150,11 @@ async function updateCurrentProjectFromInstalledRuntime(options) {
       preserved: ['.aafe/runtime/project.md', '.aafe/runtime/project-skills/**', '.aafe/runtime/rules/**', '.aafe/memory/**'],
       summary: forceAnalyze
         ? 'Would refresh generated .aafe/runtime runtime, migrate leftover files, and force-run analyze (overwrite facts and migrate older analyze output). Project-owned knowledge would be preserved.'
-        : 'Would refresh generated .aafe/runtime runtime, Skill Index On-Demand router, editor adapters and projectKnowledge config from the currently installed aafe package without reinstalling the package. Project-owned knowledge would be preserved.'
-    }, null, 2));
-    return;
+        : 'Would refresh generated .aafe/runtime runtime, Skill Index On-Demand router, editor adapters and projectKnowledge config from the currently installed aafe package without reinstalling the package. Project-owned knowledge would be preserved.',
+      _workspaceLayout: workspaceLayout
+    };
   }
 
-  const installRoot = process.cwd();
   const configured = await readProjectConfig(installRoot);
   const detection = await detectProject(installRoot);
   // update defaults to non-interactive; --submit-cli= can still patch submit config
@@ -149,7 +207,7 @@ async function updateCurrentProjectFromInstalledRuntime(options) {
   });
   const doctor = await doctorProject(installRoot);
 
-  console.log(JSON.stringify({
+  return {
     status: doctor.status === 'fail' ? 'fail' : 'pass',
     updated: true,
     mode: 'project-runtime',
@@ -172,10 +230,9 @@ async function updateCurrentProjectFromInstalledRuntime(options) {
     doctor,
     summary: forceAnalyze
       ? 'Refreshed generated .aafe/runtime runtime, force-ran analyze (overwrite facts and migrate older analyze output), and preserved project-owned knowledge.'
-      : 'Refreshed generated .aafe/runtime runtime, Skill Index On-Demand router, editor adapters and projectKnowledge config from the currently installed aafe package. Project-owned knowledge was preserved.'
-  }, null, 2));
-
-  if (doctor.status === 'fail') process.exitCode = 1;
+      : 'Refreshed generated .aafe/runtime runtime, Skill Index On-Demand router, editor adapters and projectKnowledge config from the currently installed aafe package. Project-owned knowledge was preserved.',
+    _workspaceLayout: workspaceLayout
+  };
 }
 
 async function runPackageUpgradeUpdate(options) {
@@ -432,4 +489,186 @@ function normalizeVersion(version) {
     .split('.')
     .map((part) => Number.parseInt(part, 10) || 0);
   return [major, minor, patch];
+}
+
+export function parseUpdateAiOptions(args = []) {
+  const base = parseUpdateOptions(args);
+  const options = {
+    ...base,
+    yes: true,
+    nonInteractive: true,
+    interactive: false,
+    upgradePackage: false,
+    updateTimestamp: !args.includes('--no-timestamp') && !args.includes('--no-agents-timestamp'),
+    checkOnly: args.includes('--check'),
+    configFile: '.aafe/config.json',
+    maxAgeDays: AGENTS_UPDATE_MAX_AGE_DAYS
+  };
+
+  for (const arg of args) {
+    if (arg.startsWith('--root=')) options.root = arg.slice('--root='.length);
+    if (arg.startsWith('--config-file=')) options.configFile = arg.slice('--config-file='.length);
+    if (arg.startsWith('--timestamp=')) options.timestamp = arg.slice('--timestamp='.length);
+    if (arg.startsWith('--max-age-days=')) {
+      const parsed = Number.parseInt(arg.slice('--max-age-days='.length), 10);
+      if (Number.isFinite(parsed) && parsed > 0) options.maxAgeDays = parsed;
+    }
+  }
+
+  return options;
+}
+
+export function formatAgentsUpdateDate(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function isAgentsUpdateDue(lastUpdateTime, { now = new Date(), maxAgeDays = AGENTS_UPDATE_MAX_AGE_DAYS } = {}) {
+  if (!lastUpdateTime || /^never|none|uninitialized|待更新|未初始化$/i.test(String(lastUpdateTime).trim())) {
+    return { due: true, reason: 'missing', ageDays: null };
+  }
+  const parsedMs = Date.parse(String(lastUpdateTime).trim());
+  if (!Number.isFinite(parsedMs)) {
+    return { due: true, reason: 'invalid-date', ageDays: null };
+  }
+  const nowMs = (now instanceof Date ? now : new Date(now)).getTime();
+  const ageDays = Math.max(0, Math.floor((nowMs - parsedMs) / 86_400_000));
+  return {
+    due: ageDays >= maxAgeDays,
+    reason: ageDays >= maxAgeDays ? 'expired' : 'fresh',
+    ageDays
+  };
+}
+
+export async function readConfigLastUpdateTime(root, options = {}) {
+  const configFile = options.configFile || '.aafe/config.json';
+  const candidates = [configFile];
+  if (configFile === '.aafe/config.json') candidates.push('.aafe.config.json');
+
+  for (const rel of candidates) {
+    const targetPath = path.resolve(root, rel);
+    try {
+      const parsed = JSON.parse(await readFile(targetPath, 'utf8'));
+      const value = parsed?.['last-update-time'] ?? parsed?.lastUpdateTime ?? null;
+      if (typeof value === 'string' && value.trim()) {
+        return { file: rel, lastUpdateTime: value.trim() };
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+  return { file: null, lastUpdateTime: null };
+}
+
+export async function updateConfigLastUpdateTime(root, options = {}) {
+  const configFile = options.configFile || '.aafe/config.json';
+  const targetPath = path.resolve(root, configFile);
+  const timestamp = options.timestamp ?? formatAgentsUpdateDate(new Date());
+
+  let existing = {};
+  let existed = false;
+  try {
+    existing = JSON.parse(await readFile(targetPath, 'utf8'));
+    if (!existing || typeof existing !== 'object' || Array.isArray(existing)) existing = {};
+    existed = true;
+  } catch {
+    existing = {};
+    existed = false;
+  }
+
+  const previous = existing['last-update-time'] ?? null;
+  const previousVersion = existing['last-runtime-version'] ?? null;
+  const nextVersion = typeof options.currentVersion === 'string' && options.currentVersion.trim()
+    ? options.currentVersion.trim()
+    : previousVersion;
+  const changed = previous !== timestamp || previousVersion !== nextVersion || !existed;
+  const next = {
+    ...existing,
+    'last-update-time': timestamp,
+    ...(nextVersion ? { 'last-runtime-version': nextVersion } : {})
+  };
+
+  if (!options.dryRun && changed) {
+    await mkdir(path.dirname(targetPath), { recursive: true });
+    await writeFile(targetPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+  }
+
+  return {
+    updated: true,
+    changed,
+    dryRun: Boolean(options.dryRun),
+    file: configFile,
+    lastUpdateTime: timestamp
+  };
+}
+
+export async function checkAgentsUpdateStatus(root, options = {}) {
+  const configFile = options.configFile || '.aafe/config.json';
+  const maxAgeDays = options.maxAgeDays ?? AGENTS_UPDATE_MAX_AGE_DAYS;
+  const packageName = options.packageName ?? '@aafe/agent-runtime';
+  const currentVersion = options.currentVersion ?? '0.0.0';
+  const runtimeDir = path.join(root, '.aafe', 'runtime');
+
+  let initialized = false;
+  try {
+    await access(runtimeDir);
+    initialized = true;
+  } catch {
+    initialized = false;
+  }
+
+  const recorded = await readConfigLastUpdateTime(root, { configFile });
+  const lastUpdateTime = recorded.lastUpdateTime;
+  const dueStatus = isAgentsUpdateDue(lastUpdateTime, { now: options.now, maxAgeDays });
+
+  let latestVersion = options.latestVersion ?? null;
+  let latestVersionError = null;
+  if (!latestVersion && (dueStatus.due || !initialized)) {
+    try {
+      latestVersion = await fetchLatestVersion(packageName, options);
+    } catch (error) {
+      latestVersionError = error?.message ?? String(error);
+    }
+  }
+
+  const packageOutdated = Boolean(latestVersion && compareVersions(latestVersion, currentVersion) > 0);
+  const shouldUpgradePackage = Boolean((dueStatus.due || !initialized) && packageOutdated);
+  const shouldRunUpdateAi = !initialized || dueStatus.due || packageOutdated;
+
+  return {
+    status: 'pass',
+    command: 'aafe update-ai --check',
+    package: packageName,
+    currentVersion,
+    latestVersion,
+    latestVersionError,
+    initialized,
+    configFile: recorded.file ?? configFile,
+    lastUpdateTime,
+    maxAgeDays,
+    ageDays: dueStatus.ageDays,
+    checkDue: dueStatus.due,
+    dueReason: dueStatus.reason,
+    packageOutdated,
+    shouldUpgradePackage,
+    shouldRunUpdateAi,
+    recommendedAction: !initialized
+      ? 'run-update-ai'
+      : shouldUpgradePackage
+        ? 'upgrade-package-and-run-update-ai'
+        : dueStatus.due
+          ? 'run-update-ai'
+          : 'none'
+  };
+}
+
+export function resolveAgentsModuleLabel(installRoot, workspaceLayout = null) {
+  const rel = workspaceLayout?.moduleRelativePath;
+  if (typeof rel === 'string' && rel && rel !== '.') {
+    return rel.split(path.sep).join('/');
+  }
+  return path.basename(path.resolve(installRoot));
 }

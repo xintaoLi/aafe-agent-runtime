@@ -131,7 +131,7 @@ try {
   assert.ok(cursorSkill.includes('packages/web-v3'));
   assert.ok(cursorSkill.includes('.aafe/runtime/skill-index.md'));
   assert.ok(cursorSkill.includes('design-system/SKILL.md'));
-  assert.ok(cursorRule.includes('alwaysApply: false'));
+  assert.ok(cursorRule.includes('alwaysApply: true'));
   assert.ok(codexAgents.includes('# My Existing Codex Instructions'));
   assert.ok(codexAgents.includes('Keep this untouched.'));
   assert.ok(codexAgents.includes('<!-- AAFE:GLOBAL-GUIDE:bklog-web:start -->'));

@@ -13,7 +13,7 @@ import { runSkillsCommand } from './skills.js';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { runFileLicenseCommand } from './fileLicense.js';
-import { runUpdateCommand } from './update.js';
+import { runUpdateAiCommand, runUpdateCommand } from './update.js';
 import { runMigrateCommand } from './migrate.js';
 import { createRuntimeFromProject } from '../agent-platform/skill-runtime/configLoader.js';
 import { resolveWorkspaceLayout } from './workspace.js';
@@ -150,6 +150,11 @@ export async function runCli(argv) {
 
   if (command === 'ddd') {
     await runDDDCommand(argv.slice(3));
+    return;
+  }
+
+  if (command === 'update-ai') {
+    await runUpdateAiCommand(argv.slice(3));
     return;
   }
 
@@ -372,6 +377,7 @@ Commands:
   telemetry  Read invocation baseline (.aafe/telemetry/invocations.jsonl); report [--json]
   bot-box   Sync TAPD, GitHub or GitCode into a local inbox and run development
   update    Refresh installed project .aafe/runtime capabilities from the current aafe package
+  update-ai Non-interactive AI bootstrap/update using default options; writes last-update-time to .aafe/config.json (--check for 7-day check)
   migrate   Move files and config left by older versions to their current locations (--dry-run)
 
 Init options:
@@ -472,7 +478,7 @@ Agent platform (context / impact / plan / run):
   aafe sdd create [--task-id=<id>|--requirement="..."] [--change=<id>] [--slug=<slug>]
   aafe sdd status|propose|spec|design|tasks|validate|approve|apply-context|trace|revisions|verify|sync|archive <taskId>
   aafe pipeline "<task>"           Legacy skill pipeline (alias: aafe run --legacy)
-  --no-write                       Do not persist the run under <output>/runs/
+  --persist-run                    Persist run history under <output>/runs/ (disabled by default)
   --no-ide-agent                   Do not hand unserved capabilities to the IDE agent
                                    (same as AAFE_IDE_AGENT=0 or ideAgent.enabled: false)
   Agent wiring lives in .aafe/agents.json (planner provider, per-agent contract, policies).

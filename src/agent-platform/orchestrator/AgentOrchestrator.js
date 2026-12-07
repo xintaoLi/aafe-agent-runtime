@@ -46,7 +46,7 @@ export class AgentOrchestrator {
     policies = {},
     root = process.cwd(),
     output = '.aafe',
-    write = true,
+    write = false,
     knowledge = null,
     projectContext = null,
     onEvent = () => {}

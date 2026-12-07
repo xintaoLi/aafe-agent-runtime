@@ -19,14 +19,29 @@
  */
 
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { parseUpdateOptions } from '../src/cli/update.js';
+import { promisify } from 'node:util';
+import {
+  AGENTS_UPDATE_MAX_AGE_DAYS,
+  checkAgentsUpdateStatus,
+  isAgentsUpdateDue,
+  parseUpdateAiOptions,
+  parseUpdateOptions,
+  readConfigLastUpdateTime,
+  resolveAgentsModuleLabel,
+  updateConfigLastUpdateTime
+} from '../src/cli/update.js';
 import { resolveForceAnalyzeDecision } from '../src/cli/prompts.js';
+import { runMigrations } from '../src/cli/migrate.js';
 import { AnalysisStorage, PRESERVED_ANALYZE_OUTPUT_DIRS } from '../src/static-analysis/storage/persist.js';
+import { UPDATE_CHECK_SCRIPT_REL, writeUpdateCheckScript } from '../src/cli/updateCheckScript.js';
 
-assert.deepEqual(PRESERVED_ANALYZE_OUTPUT_DIRS, ['e2e', 'runs', 'tasks', 'refinements']);
+const execFileAsync = promisify(execFile);
+
+assert.deepEqual(PRESERVED_ANALYZE_OUTPUT_DIRS, ['tasks', 'refinements']);
 
 const parsedDefault = parseUpdateOptions([]);
 assert.equal(parsedDefault.analyze, undefined);
@@ -96,21 +111,30 @@ assert.equal(result.mode, 'force');
 assert.ok(result.forceMigration.removed.includes('stale.json'));
 assert.ok(result.forceMigration.removed.includes('architecture'));
 assert.ok(result.forceMigration.removed.includes('modules'));
-assert.equal(result.forceMigration.removed.includes('e2e'), false);
-assert.equal(result.forceMigration.removed.includes('runs'), false);
+assert.ok(result.forceMigration.removed.includes('e2e'));
+assert.ok(result.forceMigration.removed.includes('runs'));
 assert.equal(result.forceMigration.removed.includes('tasks'), false);
 
 await assert.rejects(() => access(path.join(outAbs, 'stale.json')));
 await assert.rejects(() => access(path.join(outAbs, 'architecture', 'index.md')));
 await assert.rejects(() => access(path.join(outAbs, 'modules', 'legacy-mod', 'routes.json')));
+await assert.rejects(() => access(path.join(outAbs, 'e2e')));
+await assert.rejects(() => access(path.join(outAbs, 'runs')));
 
-const e2eReport = await readFile(path.join(outAbs, 'e2e', 'reports', 'run-1', 'report.json'), 'utf8');
-const runRecord = await readFile(path.join(outAbs, 'runs', 'abc', 'run.json'), 'utf8');
 const taskRecord = await readFile(path.join(outAbs, 'tasks', 'task-1', 'task.json'), 'utf8');
-assert.equal(JSON.parse(e2eReport).ok, true);
-assert.equal(JSON.parse(runRecord).id, 'abc');
 assert.equal(JSON.parse(taskRecord).id, 'task-1');
 assert.ok((await readFile(path.join(outAbs, 'manifest.json'), 'utf8')).includes('"version"'));
+
+const migrateRoot = await mkdtemp(path.join(os.tmpdir(), 'aafe-migrate-runs-'));
+await mkdir(path.join(migrateRoot, '.aafe', 'analyze', 'runs', 'run-old'), { recursive: true });
+await mkdir(path.join(migrateRoot, '.aafe', 'runs', 'run-legacy'), { recursive: true });
+await writeFile(path.join(migrateRoot, '.aafe', 'config.json'), JSON.stringify({ analyze: { output: '.aafe/analyze' } }, null, 2));
+await writeFile(path.join(migrateRoot, '.aafe', 'analyze', 'runs', 'run-old', 'run.json'), '{"id":"run-old"}\n');
+const migrationReport = await runMigrations(migrateRoot);
+assert.ok(migrationReport.migrations.some((item) => item.id === 'cleanup-obsolete-analyze-runs'));
+await assert.rejects(() => access(path.join(migrateRoot, '.aafe', 'analyze', 'runs')));
+await assert.rejects(() => access(path.join(migrateRoot, '.aafe', 'runs')));
+await rm(migrateRoot, { recursive: true, force: true });
 
 const mergeRoot = await mkdtemp(path.join(os.tmpdir(), 'aafe-update-analyze-merge-'));
 const mergeOut = path.join(mergeRoot, output);
@@ -125,6 +149,102 @@ assert.equal(JSON.parse(await readFile(path.join(mergeOut, 'stale.json'), 'utf8'
 
 await rm(tmp, { recursive: true, force: true });
 await rm(mergeRoot, { recursive: true, force: true });
+
+// --- update-ai non-interactive defaults & AGENTS.md last-update-time -------
+assert.equal(AGENTS_UPDATE_MAX_AGE_DAYS, 7);
+const parsedAi = parseUpdateAiOptions(['--interactive']);
+assert.equal(parsedAi.yes, true);
+assert.equal(parsedAi.nonInteractive, true);
+assert.equal(parsedAi.interactive, false);
+assert.equal(parsedAi.maxAgeDays, 7);
+
+assert.deepEqual(isAgentsUpdateDue(null, { now: '2026-12-07T00:00:00Z' }), { due: true, reason: 'missing', ageDays: null });
+assert.deepEqual(isAgentsUpdateDue('2026-12-04', { now: '2026-12-07T00:00:00Z' }), { due: false, reason: 'fresh', ageDays: 3 });
+assert.deepEqual(isAgentsUpdateDue('2026-11-30', { now: '2026-12-07T00:00:00Z' }), { due: true, reason: 'expired', ageDays: 7 });
+
+const agentsTmp = await mkdtemp(path.join(os.tmpdir(), 'aafe-update-ai-'));
+await mkdir(path.join(agentsTmp, '.aafe'), { recursive: true });
+await writeFile(
+  path.join(agentsTmp, '.aafe', 'config.json'),
+  `${JSON.stringify({ runtime: '.aafe/runtime', 'last-update-time': '2026-11-01' }, null, 2)}\n`,
+  'utf8'
+);
+assert.deepEqual(await readConfigLastUpdateTime(agentsTmp), {
+  file: '.aafe/config.json',
+  lastUpdateTime: '2026-11-01'
+});
+
+const checkBefore = await checkAgentsUpdateStatus(agentsTmp, {
+  packageName: '@aafe/agent-runtime',
+  currentVersion: '0.2.34',
+  latestVersion: '0.2.35',
+  now: '2026-12-07T00:00:00Z'
+});
+assert.equal(checkBefore.initialized, false);
+assert.equal(checkBefore.checkDue, true);
+assert.equal(checkBefore.packageOutdated, true);
+assert.equal(checkBefore.shouldRunUpdateAi, true);
+assert.equal(checkBefore.recommendedAction, 'run-update-ai');
+
+await mkdir(path.join(agentsTmp, '.aafe', 'runtime'), { recursive: true });
+const checkOutdated = await checkAgentsUpdateStatus(agentsTmp, {
+  packageName: '@aafe/agent-runtime',
+  currentVersion: '0.2.34',
+  latestVersion: '0.2.35',
+  now: '2026-12-07T00:00:00Z'
+});
+assert.equal(checkOutdated.initialized, true);
+assert.equal(checkOutdated.recommendedAction, 'upgrade-package-and-run-update-ai');
+
+const updatedConfig = await updateConfigLastUpdateTime(agentsTmp, { timestamp: '2026-12-07' });
+assert.equal(updatedConfig.updated, true);
+assert.equal(updatedConfig.file, '.aafe/config.json');
+assert.equal(updatedConfig.lastUpdateTime, '2026-12-07');
+const parsedConfig = JSON.parse(await readFile(path.join(agentsTmp, '.aafe', 'config.json'), 'utf8'));
+assert.equal(parsedConfig['last-update-time'], '2026-12-07');
+assert.equal(parsedConfig.runtime, '.aafe/runtime');
+
+const checkFresh = await checkAgentsUpdateStatus(agentsTmp, {
+  packageName: '@aafe/agent-runtime',
+  currentVersion: '0.2.35',
+  latestVersion: '0.2.35',
+  now: '2026-12-07T00:00:00Z'
+});
+assert.equal(checkFresh.checkDue, false);
+assert.equal(checkFresh.shouldRunUpdateAi, false);
+assert.equal(checkFresh.recommendedAction, 'none');
+
+assert.equal(resolveAgentsModuleLabel('/repo/bklog/web', { moduleRelativePath: 'bklog/web' }), 'bklog/web');
+
+// --- generated pre-task check script (.aafe/scripts/check-aafe-update.mjs) ---
+const scriptResult = await writeUpdateCheckScript(agentsTmp);
+assert.equal(scriptResult.written, true);
+const scriptAbs = path.join(agentsTmp, UPDATE_CHECK_SCRIPT_REL);
+await access(scriptAbs);
+await writeFile(
+  path.join(agentsTmp, 'package.json'),
+  `${JSON.stringify({ name: 'fixture', devDependencies: { '@aafe/agent-runtime': '^0.2.34' } }, null, 2)}\n`,
+  'utf8'
+);
+
+const { stdout: skipOut } = await execFileAsync(process.execPath, [scriptAbs, '--latest=0.2.34']);
+const skipJson = JSON.parse(skipOut);
+assert.equal(skipJson.action, 'skip');
+assert.equal(skipJson.reason, 'up-to-date');
+
+const { stdout: outdatedOut } = await execFileAsync(process.execPath, [scriptAbs, '--latest=0.2.35', '--dry-run']);
+const outdatedJson = JSON.parse(outdatedOut);
+assert.equal(outdatedJson.action, 'would-update');
+assert.equal(outdatedJson.reason, 'outdated-package');
+assert.ok(outdatedJson.command.includes('@aafe/agent-runtime@latest update-ai'));
+
+await rm(path.join(agentsTmp, '.aafe', 'runtime'), { recursive: true, force: true });
+const { stdout: uninitOut } = await execFileAsync(process.execPath, [scriptAbs, '--offline', '--dry-run']);
+const uninitJson = JSON.parse(uninitOut);
+assert.equal(uninitJson.action, 'would-update');
+assert.equal(uninitJson.reason, 'uninitialized');
+
+await rm(agentsTmp, { recursive: true, force: true });
 
 console.log('update-analyze tests passed');
 

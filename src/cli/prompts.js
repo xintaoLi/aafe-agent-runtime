@@ -280,7 +280,7 @@ export async function prepareForceAnalyzeForCommand(options = {}, env = {}) {
     console.log('');
     console.log('Analyze: refresh architecture facts under analyze.output (default `.aafe/`).');
     console.log('Force overwrites existing facts and migrates leftover files from older layouts.');
-    console.log('Preserves `.aafe/runs/` and external `.aafe.config.json`.');
+    console.log('Preserves `.aafe/analyze/refinements/` and external `.aafe.config.json`.');
     console.log('');
     const answer = await ask(rl, 'Force execute analyze? (Y/n): ', 'Y');
     return !isNegative(answer);

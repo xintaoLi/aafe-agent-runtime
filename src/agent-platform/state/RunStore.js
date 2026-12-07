@@ -30,7 +30,7 @@ import path from 'node:path';
  * `aafe plan --dry-run` uses.
  */
 export class RunStore {
-  constructor({ root, output = '.aafe', runId, write = true }) {
+  constructor({ root, output = '.aafe', runId, write = false }) {
     this.root = root;
     this.runId = runId;
     this.write = write;
