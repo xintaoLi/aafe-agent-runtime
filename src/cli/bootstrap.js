@@ -39,14 +39,8 @@ import { patternPointerRuleMdc, patternRuntimeFiles } from './patternRuntimeFile
 import { sddPointerRuleMdc, sddRuntimeFiles } from './sddRuntimeFiles.js';
 import { memoryDiagnosisRuntimeFiles } from './memoryDiagnosisRuntimeFiles.js';
 import { uiDesignRuntimeFiles } from './uiDesignRuntimeFiles.js';
-import {
-  aafeTestFromPrCursorSkill,
-  aafeTestFromPrPointerRuleMdc,
-  aafeTestFromPrSkillContent,
-  AAFE_TEST_FROM_PR_SKILL_DIR
-} from './e2eFromPrRules.js';
 import { resolveSubmitConfig } from './submitConfig.js';
-import { resolveRepoConfig, stripLegacyE2eRepoTokens } from './repoConfig.js';
+import { resolveRepoConfig } from './repoConfig.js';
 import { repoSubmitSkill } from './repoSubmitRules.js';
 import { taskSpineHookContext, taskSpineMarkdown, taskSpinePointerLine } from './taskSpine.js';
 import { resolveWorkflowModeConfig } from './workflowMode.js';
@@ -58,7 +52,6 @@ import {
   workflowModeSkill
 } from './workflowModeRules.js';
 import { AGENTS_CONFIG_FILE, defaultAgentsConfig } from '../agent-platform/config/agentsConfig.js';
-import { initializeE2eDev } from './e2eDevSetup.js';
 import { syncGlobalEditorGuides } from './globalEditorGuide.js';
 
 export async function bootstrapProject(root, detection, options = {}) {
@@ -66,7 +59,6 @@ export async function bootstrapProject(root, detection, options = {}) {
   const plan = createTemplatePlan(detection, options);
   await writeRuntime(root, detection, options, plan);
   await writeConfig(root, detection, options, plan);
-  await initializeE2eDev(root);
   // Last on purpose. Migrations retire superseded files and drop legacy config
   // keys, so they have to see the finished layout: the replacement tree must
   // already exist before its predecessor is removed, and `writeConfig` merges
@@ -229,34 +221,8 @@ async function writeConfig(root, _detection, options, plan) {
       }
     },
     sdd: defaultSDDConfig(),
-    gates: ['sdd_gate', 'ddd_enablement_gate', 'ddd_gate', 'architecture_gate', 'pattern_enablement_gate', 'pattern_gate', 'implementation_gate', 'merge_gate'],
-    e2e: {
-      casesDir: 'tests/ui-ai/cases',
-      reportDir: '.aafe/e2e/reports',
-      specsDir: '.aafe/e2e/specs',
-      impactDir: '.aafe/e2e/impact',
-      baseUrlEnv: 'AAFE_E2E_BASE_URL',
-      baseUrl: null,
-      enabled: true,
-      auth: {
-        mode: 'reuse-or-headed',
-        stateDir: '.aafe/e2e/auth',
-        env: 'default',
-        checkUrl: null,
-        readySelector: null,
-        usernameEnv: 'AAFE_E2E_USERNAME',
-        passwordEnv: 'AAFE_E2E_PASSWORD'
-      }
-    }
+    gates: ['sdd_gate', 'ddd_enablement_gate', 'ddd_gate', 'architecture_gate', 'pattern_enablement_gate', 'pattern_gate', 'implementation_gate', 'merge_gate']
   };
-
-  if (existingConfig.e2e) {
-    config.e2e = { ...config.e2e, ...existingConfig.e2e };
-  }
-  if (options.e2eConfig) {
-    config.e2e = { ...config.e2e, ...options.e2eConfig };
-  }
-  if (config.e2e) config.e2e = stripLegacyE2eRepoTokens(config.e2e);
 
   config.repo = resolveRepoConfig(existingConfig, options.repoConfig ?? {});
 
@@ -442,13 +408,7 @@ async function writeFlatCursorAdapters(root, options) {
   await writeIfAllowed(path.join(root, '.cursor/rules/aafe-ddd-gate.mdc'), dddPointerRuleMdc(), options);
   await writeIfAllowed(path.join(root, '.cursor/rules/aafe-pattern-gate.mdc'), patternPointerRuleMdc(), options);
   await writeIfAllowed(path.join(root, '.cursor/rules/aafe-sdd-gate.mdc'), sddPointerRuleMdc(), options);
-  await writeIfAllowed(path.join(root, '.cursor/rules/aafe-test-from-pr.mdc'), aafeTestFromPrPointerRuleMdc(), options);
   await writeIfAllowed(path.join(root, '.cursor/skills/aafe-runtime/SKILL.md'), nativeEditorSkill('Cursor'), options);
-  await writeIfAllowed(
-    path.join(root, `.cursor/skills/${AAFE_TEST_FROM_PR_SKILL_DIR}/SKILL.md`),
-    aafeTestFromPrCursorSkill(),
-    options
-  );
   await writeIfAllowed(path.join(root, '.cursor/skills/ENTRY.md'), editorSkillEntry('Cursor'), options);
   await writeIfAllowed(path.join(root, '.cursor/hooks.json'), cursorHooks(), options);
   await writeIfAllowed(path.join(root, '.cursor/hooks/run-hook.cmd'), cursorHookRunner(), options);
@@ -514,7 +474,6 @@ function runtimeFiles(_detection, plan) {
     '.aafe/runtime/skills/requirement-intake-analysis.md': requirementIntakeAnalysisSkill(),
     '.aafe/runtime/skills/incident-context-analysis.md': incidentContextAnalysisSkill(),
     '.aafe/runtime/skills/minimal-convergent-self-test.md': minimalConvergentSelfTestSkill(),
-    '.aafe/runtime/skills/aafe-test-from-pr.md': aafeTestFromPrSkillContent('.aafe/runtime'),
     '.aafe/runtime/skills/tapd-submit-backfill.md': tapdSubmitBackfillSkill(),
     '.aafe/runtime/skills/repo-submit.md': repoSubmitSkill(),
     '.aafe/runtime/skills/workflow-mode.md': workflowModeSkill(),
@@ -917,13 +876,8 @@ not on \`PATH\`; if neither resolves, fall back to reading files and say so.
 | Deciding whether DDD applies | \`aafe ddd gate "<request>"\`, then \`aafe ddd scope\` |
 | Deciding whether design patterns apply | \`aafe pattern gate "<request>"\`, then \`aafe pattern discover\` |
 | Managing an SDD/OpenSpec change | \`aafe sdd create|status|validate|approve|apply-context|sync|archive\` |
-| Planning tests for a change | \`aafe test --diff\` or \`aafe test --requirement="<text>"\` |
-| Full functional coverage from analyze | \`aafe test --coverage\` |
-| Generate cases from a PR vs its target branch | \`aafe test --pr=<url>\` |
-| 分析此PR / 按 PR 补测试 / 贴 PR 链接生成用例 | \`aafe test --pr=<url>\` |
-| 生成用例并执行 E2E、出报告 | 先 \`aafe test --pr=<url>\`；缺测试地址则询问用户并等待，再 \`--run --base-url=<url>\`（含 \`#\` 须加引号；有路径/参数时确认 A/B/C 并加 \`--url-role\`） |
-| Enable Playwright E2E after init | \`aafe e2e enable\` |
-| 采集 SSO 登录态供 E2E 复用 | \`aafe e2e auth --base-url=<url>\`；\`--run\` 先探测地址，200 且非登录跳转则跳过 SSO，否则校验/续期登录 |
+| Planning unit/integration tests for a change | \`aafe test --diff\` or \`aafe test --requirement="<text>"\` |
+| UI / Mock / Impact / Weekly E2E testing | Use standalone \`bklog-e2e\` (\`bklog-e2e mock\`, \`bklog-e2e impact\`, \`bklog-e2e smoke\`, \`bklog-e2e enrich-boundary\`) |
 | A test run failed and the cause is unclear | \`aafe diagnose --failure=<report>\` |
 | Runtime files look stale or inconsistent | \`aafe doctor\`, then \`aafe migrate --dry-run\` |
 | Switching ask vs autonomous workflow | \`aafe update --workflow-mode=ask|autonomous\` |
@@ -933,7 +887,7 @@ Prefer \`aafe knowledge search\` over a blind repository grep: it ranks across m
 components, features and symbols, and normalizes \`userPhoneSearch\`, \`user-phone-search.js\` and
 the equivalent Chinese phrase onto the same tokens.
 
-These commands mostly read and report. Writers: \`aafe analyze\` (refreshes analyze output), \`aafe migrate\` (moves legacy files), and \`aafe test --write/--run\` (YAML cases + \`.aafe/e2e/reports\`). Everything else leaves the project untouched, so running one to check an assumption is cheap.
+These commands mostly read and report. Writers: \`aafe analyze\` (refreshes analyze output) and \`aafe migrate\` (moves/cleans legacy files). All browser E2E, Mock data and E2E test cases live exclusively in external \`bklog-e2e\`.
 
 ## Forbidden
 
@@ -942,7 +896,7 @@ These commands mostly read and report. Writers: \`aafe analyze\` (refreshes anal
 - Do not eagerly read every analyze output module/graph file.
 - Do not treat editor \`skills/ENTRY.md\` files as full knowledge; they are pointers to this index.
 - Do not inject full runtime files into session hooks; read runtime files on demand.
-- Do not install or run \`uitest\` / \`@aafe/ai-test\` / \`npx uitest\`. PR and E2E belong to \`aafe test\`. Do not write \`ai-ui-test\` / \`uitest-from-pr\` back into \`.cursor/\`.
+- Do not write or commit E2E runtime, Mock data, or E2E test cases into product GitHub repositories; use external standalone \`bklog-e2e\`.
 
 ## Ownership and update policy
 

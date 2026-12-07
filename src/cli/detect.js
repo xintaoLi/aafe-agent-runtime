@@ -29,7 +29,7 @@ async function detectEditors(root) {
     ['codebuddy', '.codebuddy'],
     ['codex', '.codex'],
     ['trace', '.trace'],
-    ['hermes', 'AGENTS.md'],
+    ['hermes', '.hermes'],
     ['openclaw', '.openclaw']
   ];
   const found = [];

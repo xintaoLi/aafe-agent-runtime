@@ -158,6 +158,12 @@ export async function migrateInstallEditorToWorkspace({
 }
 
 async function migrateRootFileEditor({ adapter, installRoot, workspaceRoot, moduleName, moduleRelativePath, options }) {
+  // Module-level AGENTS.md (e.g. bklog/web/AGENTS.md) is project-owned module documentation
+  // and must remain in the module directory instead of being moved/renamed to workspace root.
+  if (adapter.rootFile === 'AGENTS.md') {
+    return { migrated: false, reason: 'retain-module-agents-md' };
+  }
+
   const sourceFile = path.join(installRoot, adapter.rootFile);
   if (!(await exists(sourceFile))) return { migrated: false, reason: 'missing-install-editor-file' };
 

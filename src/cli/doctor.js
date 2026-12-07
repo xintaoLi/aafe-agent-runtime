@@ -8,8 +8,6 @@ import { dddRuntimePaths } from './dddRuntimeFiles.js';
 import { patternRuntimePaths } from './patternRuntimeFiles.js';
 import { sddRuntimePaths } from './sddRuntimeFiles.js';
 import { memoryDiagnosisRuntimePaths } from './memoryDiagnosisRuntimeFiles.js';
-import { inspectPlaywrightSetup } from './e2eSetup.js';
-import { isE2eEnabled } from '../testing/e2e/config.js';
 import { collectUitestAdapterChanges } from './migrate.js';
 import { inspectCloudProjectReadiness } from '../agent-platform/runtime/CloudProjectReadiness.js';
 
@@ -52,7 +50,6 @@ const requiredFiles = [
   '.aafe/runtime/skills/downloadable-skills-installer.md',
   '.aafe/runtime/skills/architecture-impact-test-forecast.md',
   '.aafe/runtime/skills/minimal-convergent-self-test.md',
-  '.aafe/runtime/skills/aafe-test-from-pr.md',
   '.aafe/runtime/skills/tapd-submit-backfill.md',
   '.aafe/runtime/skills/repo-submit.md',
   '.aafe/runtime/skills/requirement-intake-analysis.md',
@@ -91,8 +88,6 @@ export async function doctorProject(root) {
           ? [path.join('.cursor', 'rules', moduleName, 'aafe-sdd-gate.mdc')]
           : []),
         path.join('.cursor', 'skills', moduleName, 'aafe-runtime', 'SKILL.md'),
-        path.join('.cursor', 'skills', moduleName, 'aafe-test-from-pr', 'SKILL.md'),
-        path.join('.cursor', 'rules', moduleName, 'aafe-test-from-pr.mdc'),
         path.join('.cursor', 'hooks.json'),
         path.join('.cursor', 'hooks', moduleName, 'run-hook.cmd'),
         path.join('.cursor', 'hooks', moduleName, 'aafe-session-start'),
@@ -102,7 +97,7 @@ export async function doctorProject(root) {
         files.push(path.join('.cursor', 'hooks', moduleName, 'aafe-task-completion'));
       }
     } else {
-      files.push('.cursor/rules/aafe-skill-router.mdc', '.cursor/rules/aafe-architecture-runtime.mdc', '.cursor/rules/aafe-requirement-intake-analysis.mdc', '.cursor/rules/aafe-task-completion-impact.mdc', '.cursor/rules/aafe-tapd-submit-backfill.mdc', '.cursor/rules/aafe-workflow-mode.mdc', '.cursor/rules/aafe-new-file-license.mdc', '.cursor/rules/aafe-test-from-pr.mdc', '.cursor/skills/aafe-runtime/SKILL.md', '.cursor/skills/aafe-test-from-pr/SKILL.md', '.cursor/hooks.json', '.cursor/hooks/run-hook.cmd', '.cursor/hooks/aafe-session-start');
+      files.push('.cursor/rules/aafe-skill-router.mdc', '.cursor/rules/aafe-architecture-runtime.mdc', '.cursor/rules/aafe-requirement-intake-analysis.mdc', '.cursor/rules/aafe-task-completion-impact.mdc', '.cursor/rules/aafe-tapd-submit-backfill.mdc', '.cursor/rules/aafe-workflow-mode.mdc', '.cursor/rules/aafe-new-file-license.mdc', '.cursor/skills/aafe-runtime/SKILL.md', '.cursor/hooks.json', '.cursor/hooks/run-hook.cmd', '.cursor/hooks/aafe-session-start');
       if (projectConfig.sdd?.enabled === true) files.push('.cursor/rules/aafe-sdd-gate.mdc');
       if (projectConfig.taskCompletion?.enabled) files.push('.cursor/hooks/aafe-task-completion');
     }
@@ -233,11 +228,8 @@ export async function doctorProject(root) {
   if (projectConfig.projectKnowledge && projectConfig.projectKnowledge.loadMode !== 'index-on-demand') warnings.push('projectKnowledge.loadMode should be index-on-demand');
   if ((projectConfig.editors?.length ?? 0) > 1 && projectConfig.projectKnowledge?.loadMode !== 'index-on-demand') warnings.push('multiple editors are enabled but projectKnowledge.loadMode is not index-on-demand');
   if (config && !config.includes('"analyze"')) warnings.push('analyze config block is missing in .aafe/config.json; run aafe update to add output/llm defaults');
-  if (isE2eEnabled(projectConfig.e2e)) {
-    const playwright = await inspectPlaywrightSetup(root);
-    if (playwright.missing) {
-      warnings.push('e2e.enabled is true but playwright is not installed; run `aafe e2e install --yes`');
-    }
+  if (projectConfig.e2e) {
+    warnings.push('legacy internal e2e block still exists in .aafe/config.json; run `aafe update` to clean up (all E2E lives in standalone bklog-e2e via .aafe.config.json)');
   }
   if (skillIndex && !skillIndex.includes('architecture-on-demand')) warnings.push('.aafe/runtime/skill-index.md does not mention architecture-on-demand loading');
   if (skillIndex && !skillIndex.includes('workflow-mode')) warnings.push('.aafe/runtime/skill-index.md does not mention workflow-mode; run aafe update');

@@ -19,7 +19,11 @@
  */
 
 import { complete, fail, invokeAgent, needUserInput, parallel } from './decision.js';
-import { isRealRoute } from '../../testing/e2e/yaml.js';
+
+function isRealRoute(routePath) {
+  const value = String(routePath ?? '').trim();
+  return Boolean(value && value.startsWith('/') && !value.includes('*') && !/^\/(?:https?:|javascript:)/i.test(value));
+}
 
 /**
  * Placeholder resolved per task: a diff-driven run scopes by diff, a

@@ -517,7 +517,7 @@ export function renderGlobalSkillMarkdown(ctx, editorLabel = 'Cursor') {
     '',
     `1. 进入 \`${ctx.displayLabel}\` 任务时，先读 \`${path.join(ctx.installRoot, '.aafe/runtime/skill-index.md')}\` 与 \`${path.join(ctx.installRoot, 'AGENTS.md')}\`（若存在）。`,
     `2. 定位模块/路由/组件优先读 \`${path.join(ctx.installRoot, '.aafe/runtime/skills/project-architecture-locator.md')}\`，再按需加载单个 \`${ctx.analyzeOutput}/modules/<id>/index.json\` 与 \`json/business-boundary.json\`。`,
-    '3. 日常改动后可用 `aafe analyze gaps` / `aafe analyze refine --diff` 持续完善模块业务边界；加 `--with-e2e` 仅写入仓库外 E2E 目录，未配置时绝不写入产品仓库。',
+    '3. 日常改动后可用 `aafe analyze gaps` / `aafe analyze refine --diff` 持续完善模块业务边界；E2E 用例与 Mock 统一通过独立外部工具 `bklog-e2e enrich-boundary` 维护，绝不写入产品仓库。',
     ''
   );
 

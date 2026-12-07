@@ -21,7 +21,11 @@
 import { access } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { normalizeUrlRole } from '../../../src/testing/e2e/config.js';
+
+function normalizeUrlRole(value) {
+  const role = String(value ?? '').trim().toLowerCase();
+  return ['target', 'origin', 'template'].includes(role) ? role : null;
+}
 
 function workspaceE2e(raw) {
   if (!raw?.baseUrl) return {};

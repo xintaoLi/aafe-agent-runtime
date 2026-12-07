@@ -139,13 +139,31 @@ try {
   assert.equal(profile.aiNative.designTokens, 'packages/web-v3/ai-native/design-tokens-standard.json');
   assert.equal(mapLegacyModuleToActive('route-retrieve-v2', ['features-retrieval', 'features-management']), 'features-retrieval');
 
-  // 1b. External E2E overlay `.aafe.config.json` is never removed by legacy layout migration
+  // 1b. External E2E overlay `.aafe.config.json` is preserved while legacy internal E2E artifacts are cleaned
   await writeFile(path.join(tmp, '.aafe.config.json'), JSON.stringify({
     e2e: { repoRoot: '/tmp/external-e2e-repo', localMock: { dataRoot: '/tmp/external-e2e-repo/data' } }
   }, null, 2));
+  await writeFile(path.join(tmp, 'aafe.e2e.vite.mjs'), '// obsolete vite e2e wrapper\n');
+  await writeFile(path.join(tmp, 'local.settings.e2e.aafe.cjs'), '// obsolete e2e proxy\n');
+  await mkdir(path.join(tmp, '.aafe', 'e2e', 'reports'), { recursive: true });
+  await writeFile(path.join(tmp, '.aafe', 'e2e', 'project-init.json'), '{}\n');
+  await mkdir(path.join(tmp, '.aafe', 'runtime', 'skills'), { recursive: true });
+  await writeFile(path.join(tmp, '.aafe', 'runtime', 'skills', 'aafe-test-from-pr.md'), '# legacy\n');
+  await mkdir(path.join(tmp, '.cursor', 'rules'), { recursive: true });
+  await writeFile(path.join(tmp, '.cursor', 'rules', 'aafe-test-from-pr.mdc'), '# legacy\n');
+  await mkdir(path.join(tmp, '.cursor', 'skills', 'aafe-test-from-pr'), { recursive: true });
+  await writeFile(path.join(tmp, '.cursor', 'skills', 'aafe-test-from-pr', 'SKILL.md'), '# legacy\n');
+
   const migReport = await runMigrations(tmp, { dryRun: false });
   assert.equal(migReport.migrations.some((m) => m.id === 'single-aafe-directory-layout'), false);
+  assert.equal(migReport.migrations.some((m) => m.id === 'retire-internal-e2e-artifacts'), true);
   await access(path.join(tmp, '.aafe.config.json'));
+  await assert.rejects(() => access(path.join(tmp, 'aafe.e2e.vite.mjs')));
+  await assert.rejects(() => access(path.join(tmp, 'local.settings.e2e.aafe.cjs')));
+  await assert.rejects(() => access(path.join(tmp, '.aafe', 'e2e')));
+  await assert.rejects(() => access(path.join(tmp, '.aafe', 'runtime', 'skills', 'aafe-test-from-pr.md')));
+  await assert.rejects(() => access(path.join(tmp, '.cursor', 'rules', 'aafe-test-from-pr.mdc')));
+  await assert.rejects(() => access(path.join(tmp, '.cursor', 'skills', 'aafe-test-from-pr')));
 
   // 2. Dry-run plans changes without mutating files
   const plan = await runMergeUpgrade(tmp, { dryRun: true });
@@ -166,10 +184,10 @@ try {
   const customAdr = await readFile(path.join(tmp, '.aafe', 'docs', 'custom-adr.md'), 'utf8');
   assert.ok(customAdr.includes('Must be preserved.'));
 
-  // Config upgraded while preserving user settings
+  // Config upgraded while preserving user settings and removing legacy internal e2e block
   const upgradedConfig = JSON.parse(await readFile(path.join(tmp, '.aafe', 'config.json'), 'utf8'));
   assert.equal(upgradedConfig.analyze.primaryEntry, 'packages/web-v3');
-  assert.equal(upgradedConfig.e2e.devServer.webpackConfig, null);
+  assert.equal(upgradedConfig.e2e, undefined);
   assert.equal(upgradedConfig.mode.workflow, 'ask');
   assert.equal(upgradedConfig.upgrade.activeStack.framework, 'vue3');
 

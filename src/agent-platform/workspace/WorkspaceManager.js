@@ -22,7 +22,6 @@ import { execFile } from 'node:child_process';
 import { access, cp, mkdir, readFile, readdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { localMockAssetPaths } from '../../testing/e2e/localMock.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -66,7 +65,7 @@ export const WORKTREE_AGENT_CONFIG = Object.freeze([
   '.codex/config.toml',
   '.agents/skills',
   '.agents/rules',
-  '.aafe/e2e/mock'
+  '.aafe.config.json'
 ]);
 
 const EXCLUDE_HEADER = '# AAFE task worktrees borrow these from the main checkout';
@@ -395,7 +394,7 @@ export class WorkspaceManager {
   async #replicateAgentConfig(dir, repoRoot) {
     if (path.resolve(dir) === path.resolve(repoRoot)) return;
     const copied = [];
-    for (const relative of [...WORKTREE_AGENT_CONFIG, ...localMockAssetPaths(repoRoot)]) {
+    for (const relative of WORKTREE_AGENT_CONFIG) {
       const from = path.join(repoRoot, relative);
       if (!(await exists(from))) continue;
       const to = path.join(dir, relative);

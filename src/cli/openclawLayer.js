@@ -88,7 +88,7 @@ function buildOpenClawSkill(ctx, layered) {
     '',
     `- 优先在 \`${ctx.moduleRelativePath}\` 范围内改动；跨模块需先确认。`,
     `- 运行时知识只存放在 \`${ctx.agentPrefix}/\`，不要写入 \`.openclaw/\`。`,
-    `- 完整的常驻约束见项目根目录 \`AGENTS.md\`。`,
+    `- 完整的常驻约束见 \`${layered ? `${ctx.moduleRelativePath}/AGENTS.md` : 'AGENTS.md'}\`。`,
     ''
   ].join('\n');
 }

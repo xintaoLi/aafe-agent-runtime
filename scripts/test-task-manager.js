@@ -78,37 +78,27 @@ try {
     workspace: { cwd: '/repo/packages/web', repository: null }
   }, { mode: 'local' }, '/aafe', { cwd: '/worktrees/task-1' }), /Weekly Mock E2E/);
 
-  const localMockRoot = await mkdtemp(path.join(os.tmpdir(), 'aafe-local-mock-'));
-  await writeFile(path.join(localMockRoot, 'package.json'), JSON.stringify({
-    scripts: { 'e2e:mock': 'node ./tools/e2e-mock.mjs' }
+  const externalBoundRoot = await mkdtemp(path.join(os.tmpdir(), 'aafe-ext-e2e-'));
+  await writeFile(path.join(externalBoundRoot, '.aafe.config.json'), JSON.stringify({
+    e2e: {
+      repoRoot: '/tmp/bklog-e2e',
+      runnerCommand: 'bklog-e2e mock',
+      localMock: { dataRoot: '/tmp/bklog-e2e/data' }
+    }
   }));
-  await mkdir(path.join(localMockRoot, '.aafe/e2e/mock/scenes/retrieve'), { recursive: true });
-  await writeFile(path.join(localMockRoot, '.aafe/e2e/mock/scenes/retrieve/search.json'), '{}\n');
-  const localMockPrompt = buildE2ePromptSection({
-    workspace: { cwd: localMockRoot, repository: null }
+  const externalPrompt = buildE2ePromptSection({
+    workspace: { cwd: externalBoundRoot, repository: null }
   }, { mode: 'local' }, '/aafe', { cwd: '/worktrees/task-1' });
-  assert.match(localMockPrompt, /AAFE Local Mock E2E/);
-  assert.match(localMockPrompt, /npm run e2e:mock/);
-  assert.match(localMockPrompt, /scenes: retrieve/);
-  assert.match(localMockPrompt, /not-run, never pass/);
-  assert.match(localMockPrompt, /Command argv/);
-  assert.match(localMockPrompt, /Do not add --run to this diff command/);
-  assert.match(localMockPrompt, /existing cases cover this change/);
-  assert.match(localMockPrompt, /realtime data the mock cannot represent/);
-  const scenesOnly = await mkdtemp(path.join(os.tmpdir(), 'aafe-local-mock-scenes-'));
-  await mkdir(path.join(scenesOnly, '.aafe/e2e/mock/scenes/home'), { recursive: true });
-  const scenesOnlyPrompt = buildE2ePromptSection({
-    workspace: { cwd: scenesOnly, repository: null }
-  }, { mode: 'local' }, '/aafe', { cwd: '/worktrees/task-1' });
-  assert.match(scenesOnlyPrompt, /no e2e:mock script/);
-  assert.match(scenesOnlyPrompt, /Command argv/);
+  assert.match(externalPrompt, /AAFE External E2E \(bklog-e2e\)/);
+  assert.match(externalPrompt, /bklog-e2e mock/);
+  assert.match(externalPrompt, /\/tmp\/bklog-e2e\/data/);
+  assert.match(externalPrompt, /Never write or commit E2E code/);
   assert.match(buildE2ePromptSection({
     source: { type: 'bridge' },
     requirement: '执行 TAPD 周任务。\n测试类型：e2e\n',
-    workspace: { cwd: localMockRoot, repository: null }
+    workspace: { cwd: externalBoundRoot, repository: null }
   }, { mode: 'local' }, '/aafe', { cwd: '/worktrees/task-1' }), /Weekly Mock E2E/);
-  await rm(localMockRoot, { recursive: true, force: true });
-  await rm(scenesOnly, { recursive: true, force: true });
+  await rm(externalBoundRoot, { recursive: true, force: true });
   assert.deepEqual(resolveConfiguredTaskWorkspace({
     id: 'old-task', workspace: { id: 'web', cwd: '/repo/web' }
   }, [{ id: 'web', cwd: '/repo/web', sharedPaths: ['.aafe/docs'] }]).workspace.sharedPaths, ['.aafe/docs']);
@@ -831,9 +821,8 @@ try {
   assert.match(await readFile(path.join(leaseA.cwd, '.cursor/skills/local/SKILL.md'), 'utf8'), /local skill/);
   assert.match(await readFile(path.join(leaseA.cwd, '.codex/config.toml'), 'utf8'), /local/);
   assert.match(await readFile(path.join(leaseA.cwd, '.agents/skills/local/SKILL.md'), 'utf8'), /agent skill/);
-  assert.equal((await readFile(path.join(leaseA.cwd, '.aafe/e2e/mock/scenes/retrieve/search.json'), 'utf8')).trim(), '{"q":1}');
-  assert.match(await readFile(path.join(leaseA.cwd, 'packages/e2e-skills/bin/cli.mjs'), 'utf8'), /export/);
-  // Private cases/mock under .aafe/.docs are not auto-copied into worktrees.
+  // Internal E2E mock/cases directories are never copied into task worktrees.
+  assert.equal(await exists(path.join(leaseA.cwd, '.aafe/e2e/mock/scenes/retrieve/search.json')), false);
   assert.equal(await exists(path.join(leaseA.cwd, '.aafe/.docs/architecture-chema/cases/APP-001.yaml')), false);
   assert.equal((await readFile(path.join(leaseA.cwd, '.cursor/rules/tracked.mdc'), 'utf8')).trim(), 'from-commit');
   await writeFile(path.join(repo, '.cursor/rules/tracked.mdc'), 'from-main\n', 'utf8');

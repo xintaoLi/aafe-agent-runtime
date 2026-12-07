@@ -19,8 +19,6 @@
  */
 
 import assert from 'node:assert/strict';
-import './test-wecom-project.js';
-import './test-wecom-project-onboarding.js';
 import { access, mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -51,8 +49,6 @@ import {
   toTaskWorkspace
 } from '../ai-bots/wecom/src/workspace.js';
 import { buildE2ePromptSection } from '../src/agent-platform/tasks/TaskManager.js';
-import { loadE2eConfig } from '../src/testing/e2e/config.js';
-import { withE2eConfigRoots } from '../src/testing/e2e/configContext.js';
 import {
   createTaskManagerOptions,
   loadWeComBotConfig,
@@ -1763,53 +1759,16 @@ const e2eWorkspace = toTaskWorkspace(e2eStore.getActive(), tmp);
 assert.deepEqual(e2eWorkspace.e2e, { baseUrl: 'https://test.example.com/#/logs?bizId=2', urlRole: 'template' });
 assert.equal(toTaskWorkspace(e2eStore.switchTo('other-app'), tmp).e2e, undefined);
 const e2ePrompt = buildE2ePromptSection({ workspace: e2eWorkspace }, { mode: 'local' }, tmp, { cwd: tmp });
-assert.equal(e2ePrompt.split('--base-url=https://test.example.com/#/logs?bizId=2').length, 3, 'test and auth receive the same URL');
-assert.ok(e2ePrompt.includes('Replace (do not duplicate)'));
-assert.ok(e2ePrompt.includes('TAPD requirement body/task description'));
-assert.ok(e2ePrompt.includes('not proof that this task code is deployed'));
-assert.ok(e2ePrompt.includes('Read source configuration without modifying source project defaults'));
-assert.ok(e2ePrompt.includes('task worktree still needs an AAFE wrapper'));
-assert.ok(e2ePrompt.includes('must not become a waiting-user approval'));
+assert.ok(e2ePrompt.includes('bklog-e2e'), 'E2E prompt points exclusively to standalone bklog-e2e');
+assert.ok(e2ePrompt.includes('.aafe.config.json'));
 assert.throws(() => parseWorkspaces([{ cwd: tmp, e2e: { baseUrl: 'file:///tmp/test' } }]), /HTTP\(S\)/);
 assert.throws(() => parseWorkspaces([{ cwd: tmp, e2e: { baseUrl: 'https://user:secret@example.com' } }]), /credentials/);
 assert.throws(() => parseWorkspaces([{ cwd: tmp, e2e: { baseUrl: 'https://example.com', urlRole: 'bad' } }]), /urlRole/);
-const projectE2e = { e2e: { baseUrlEnv: 'AAFE_TEST_UNUSED_BASE_URL', baseUrl: 'https://test.example.com', urlRole: 'origin' } };
-assert.equal((await loadE2eConfig(tmp, projectE2e)).urlRole, 'origin');
-const overrideE2e = await loadE2eConfig(tmp, projectE2e, { baseUrl: 'https://other.example.com/page', urlRole: 'target' });
-assert.equal(overrideE2e.baseUrl, 'https://other.example.com/page');
-assert.equal(overrideE2e.urlRole, 'target');
-assert.equal((await loadE2eConfig(tmp, projectE2e, { baseUrl: 'https://other.example.com/page' })).urlRole, null);
 const projectWorkspaces = [
   { id: 'other-app', cwd: '/projects/other', e2e: { baseUrl: 'https://other.example.com' } },
   { id: e2eWorkspace.id, cwd: tmp, e2e: { baseUrl: 'https://updated.example.com' } }
 ];
-const oldTask = { source: { type: 'wecom' }, workspace: e2eWorkspace };
-const resumedPrompt = buildE2ePromptSection(oldTask, {}, '/bot', { cwd: '/worktree' }, projectWorkspaces);
-assert.ok(resumedPrompt.includes('--base-url=https://updated.example.com'));
-assert.ok(resumedPrompt.includes('--project-e2e'));
-assert.ok(resumedPrompt.includes('--config-root=' + tmp));
-assert.ok(!resumedPrompt.includes('--base-url=https://other.example.com'));
-assert.ok(!resumedPrompt.includes('--base-url=https://test.example.com'));
-const clearedPrompt = buildE2ePromptSection(oldTask, {}, '/bot', { cwd: '/worktree' }, [{ id: e2eWorkspace.id, cwd: tmp }]);
-assert.ok(!clearedPrompt.includes('--base-url=https://test.example.com'), 'removed project override does not use stale task value');
 assert.deepEqual(createTaskManagerOptions({ root: tmp, workspaces: projectWorkspaces }).projectWorkspaces, projectWorkspaces);
-const previousBase = process.env.AAFE_TEST_UNUSED_BASE_URL;
-try {
-  process.env.AAFE_TEST_UNUSED_BASE_URL = 'https://global.example.com';
-  assert.equal((await loadE2eConfig(tmp, projectE2e)).baseUrl, 'https://global.example.com', 'CLI keeps env override');
-  await Promise.all(['a', 'b'].map((id) => withE2eConfigRoots(tmp, ['--project-e2e', '--config-root=/projects/' + id], async () => {
-    const config = await loadE2eConfig(tmp, { e2e: { baseUrlEnv: 'AAFE_TEST_UNUSED_BASE_URL', baseUrl: 'https://' + id + '.example.com' } });
-    assert.equal(config.baseUrl, 'https://' + id + '.example.com');
-    assert.equal(config.configRoot, '/projects/' + id);
-  })));
-  await withE2eConfigRoots(tmp, ['--project-e2e'], async () => {
-    assert.equal((await loadE2eConfig(tmp, { e2e: { baseUrlEnv: 'AAFE_TEST_UNUSED_BASE_URL' } })).baseUrl, null);
-    assert.equal((await loadE2eConfig(tmp, projectE2e, { baseUrl: 'https://task.example.com' })).baseUrl, 'https://task.example.com');
-  });
-} finally {
-  if (previousBase === undefined) delete process.env.AAFE_TEST_UNUSED_BASE_URL;
-  else process.env.AAFE_TEST_UNUSED_BASE_URL = previousBase;
-}
 
 const cancelUpdates = [];
 const cancelManager = createFakeManager();

@@ -1675,7 +1675,9 @@ try {
   await write('openspec/specs/auth/spec.md', 'spec');
   await write('.ai-agent/rules/project-only.mdc', 'legacy project rule');
   await write('.aafe/runtime/rules/project-only.mdc', 'current project rule');
-  await write('local.settings.e2e.aafe.cjs', "require('./.aafe.config.json'); // .ai-agent/rules\n");
+  await write('package.json', JSON.stringify({ name: 'test-app', scripts: { check: 'cat .aafe.config.json .ai-agent/rules' } }));
+  await write('local.settings.e2e.aafe.cjs', "// legacy internal e2e adapter\n");
+  await write('aafe.e2e.vite.mjs', "// legacy internal e2e vite wrapper\n");
   await write('.gitignore', '.aafe/\n.ai-agent/\n.aafe-memory/\n.docs/\n');
 
   // Superseded skills stay until their replacement exists, so that a failed or
@@ -1685,14 +1687,15 @@ try {
     'flat DDD skills must survive while .aafe/runtime/ddd/ is absent');
   assert.ok(await fileExists('.ai-agent/skills/ddd-discovery.md'));
   assert.ok(pending.some((entry) => entry.id === 'single-aafe-directory-layout'));
+  assert.ok(pending.some((entry) => entry.id === 'retire-internal-e2e-artifacts'));
   assert.deepEqual((await readJsonFile('.aafe.config.json')).runtime, '.ai-agent', 'planning must not touch the project');
 
   const dry = await runMigrations(migrationRoot, { dryRun: true });
-  assert.equal(dry.migrated, 2);
+  assert.equal(dry.migrated, 3);
   assert.ok(await fileExists('.ai-agent/memory/file-license-ok.json'), 'a dry run must change nothing');
 
   const report = await runMigrations(migrationRoot);
-  assert.equal(report.migrated, 5);
+  assert.equal(report.migrated, 6);
 
   assert.equal(await fileExists('.aafe/memory/summary.md'), true);
   assert.equal(await fileExists('.aafe/docs/guide.md'), true);
@@ -1700,9 +1703,11 @@ try {
   assert.equal(await fileExists('.aafe/migrations/single-aafe-directory-layout/conflicts.jsonl'), true,
     'divergent project files must be preserved and reported instead of discarded');
   assert.equal(await readFile(path.join(migrationRoot, '.aafe/runtime/rules/project-only.mdc'), 'utf8'), 'current project rule');
-  assert.match(await readFile(path.join(migrationRoot, 'local.settings.e2e.aafe.cjs'), 'utf8'),
+  assert.match(await readFile(path.join(migrationRoot, 'package.json'), 'utf8'),
     /\.aafe\/config\.json.*\.aafe\/runtime\/rules/,
-    'project-owned adapters must keep working after their referenced paths move');
+    'project references must keep working after their referenced paths move');
+  assert.equal(await fileExists('local.settings.e2e.aafe.cjs'), false, 'legacy internal e2e adapter must be removed');
+  assert.equal(await fileExists('aafe.e2e.vite.mjs'), false, 'legacy internal e2e vite wrapper must be removed');
   assert.equal(await fileExists('.aafe.config.json'), false);
   assert.equal(await fileExists('.aafe.agents.json'), false);
   const migratedIgnore = await readFile(path.join(migrationRoot, '.gitignore'), 'utf8');

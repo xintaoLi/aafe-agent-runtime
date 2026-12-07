@@ -9,7 +9,7 @@ import { syncKnowledgeArtifacts } from './knowledge.js';
 import { runMigrations } from './migrate.js';
 import { executeAnalyze } from './analyze.js';
 import { runMergeUpgrade } from './mergeUpgrade.js';
-import { prepareWorkspaceLayoutForCommand, prepareTapdConfigForCommand, prepareSubmitConfigForCommand, prepareWorkflowModeConfigForCommand, prepareAgentModeConfigForCommand, prepareE2eConfigForCommand, prepareForceAnalyzeForCommand } from './prompts.js';
+import { prepareWorkspaceLayoutForCommand, prepareTapdConfigForCommand, prepareSubmitConfigForCommand, prepareWorkflowModeConfigForCommand, prepareAgentModeConfigForCommand, prepareForceAnalyzeForCommand } from './prompts.js';
 import { resolveWorkspaceLayout } from './workspace.js';
 
 const execFileAsync = promisify(execFile);
@@ -66,7 +66,7 @@ async function updateCurrentProjectFromInstalledRuntime(options) {
         refreshEditorAdapters: true,
         refreshProjectKnowledgeConfig: true,
         refreshSubmitCliConfig: true,
-        initializeE2eDev: true,
+        cleanupLegacyE2e: true,
         forceGeneratedFiles: true,
         preserveProjectKnowledge: true,
         preserveMemory: true,
@@ -86,7 +86,6 @@ async function updateCurrentProjectFromInstalledRuntime(options) {
         mcpConfig: options.mcpConfig ?? null,
         mcpSettingSources: options.mcpSettingSources ?? null,
         mcpEnabled: options.mcpEnabled ?? null,
-        e2e: options.e2e ?? null,
         forceAnalyze
       },
       preserved: ['.aafe/runtime/project.md', '.aafe/runtime/project-skills/**', '.aafe/runtime/rules/**', '.aafe/memory/**'],
@@ -115,11 +114,6 @@ async function updateCurrentProjectFromInstalledRuntime(options) {
   const submitConfig = await prepareSubmitConfigForCommand(nonInteractiveOptions, configured);
   const workflowModeConfig = await prepareWorkflowModeConfigForCommand(nonInteractiveOptions, configured);
   const agentModeConfig = await prepareAgentModeConfigForCommand(nonInteractiveOptions, configured);
-  const e2eConfig = await prepareE2eConfigForCommand({
-    ...nonInteractiveOptions,
-    promptE2e: options.interactive === true
-      || (process.stdin.isTTY && configured.e2e?.enabled == null && options.e2e == null)
-  }, configured, { root: installRoot });
   const effectiveDetection = {
     ...detection,
     editors: resolveEditors(options, configured, detection)
@@ -131,7 +125,6 @@ async function updateCurrentProjectFromInstalledRuntime(options) {
     submitConfig,
     workflowModeConfig,
     agentModeConfig,
-    e2eConfig,
     globalGuide: options.globalGuide
   });
   const preMergeUpgrade = options.mergeUpgrade === false
@@ -285,9 +278,6 @@ export function parseUpdateOptions(args) {
     if (arg.startsWith('--mcp-setting-sources=')) options.mcpSettingSources = arg.slice('--mcp-setting-sources='.length);
     if (arg === '--no-mcp') options.mcpEnabled = false;
     if (arg === '--interactive') options.interactive = true;
-    if (arg === '--e2e') options.e2e = true;
-    if (arg === '--no-e2e') options.e2e = false;
-    if (arg === '--install-playwright') options.installPlaywright = true;
     if (arg === '--analyze' || arg === '--force-analyze') options.analyze = true;
     if (arg === '--no-analyze') options.analyze = false;
     if (arg === '--no-global-guide') options.globalGuide = false;

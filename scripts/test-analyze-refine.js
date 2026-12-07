@@ -30,7 +30,6 @@ import {
 } from '../src/static-analysis/refinement/refineEngine.js';
 
 const projectTmp = await mkdtemp(path.join(os.tmpdir(), 'aafe-refine-project-'));
-const externalE2eTmp = await mkdtemp(path.join(os.tmpdir(), 'aafe-refine-ext-e2e-'));
 
 try {
   const write = async (rel, content) => {
@@ -75,11 +74,10 @@ export const useOrderStore = defineStore('orders', () => ({}));
   const orderMod = gapsBefore.modules.find((item) => item.module.includes('orders'));
   assert.ok(orderMod, `expected orders module in ${gapsBefore.modules.map((m) => m.module).join(',')}`);
   assert.ok(orderMod.gaps.includes('missing-business-summary'));
-  assert.equal(gapsBefore.e2eTarget.allowed, false);
-  assert.equal(gapsBefore.e2eTarget.reason, 'e2e-dir-not-configured');
+  assert.equal(gapsBefore.e2eTarget.delegatedTo, 'bklog-e2e');
 
-  // 3. Refine with --with-e2e when NO external E2E dir is configured -> MUST refuse E2E write & prompt, zero project files written
-  const blockedRes = await refineBusinessBoundaries(projectTmp, {
+  // 3. Refine with --with-e2e -> delegates E2E enrichment to standalone bklog-e2e and never writes E2E files inside repo
+  const refineRes = await refineBusinessBoundaries(projectTmp, {
     module: orderMod.module,
     withE2e: true,
     env: {},
@@ -98,15 +96,14 @@ export const useOrderStore = defineStore('orders', () => ({}));
       }
     ]
   });
-  assert.equal(blockedRes.status, 'pass');
-  assert.equal(blockedRes.e2eStatus.status, 'blocked');
-  assert.equal(blockedRes.e2eStatus.reason, 'e2e-dir-not-configured');
-  assert.match(blockedRes.e2eStatus.prompt, /严禁将 E2E Case 或 Mock 写入产品项目仓库内/);
+  assert.equal(refineRes.status, 'pass');
+  assert.equal(refineRes.e2eStatus.status, 'delegated');
+  assert.equal(refineRes.e2eStatus.delegatedTo, 'bklog-e2e');
   assert.equal(existsSync(path.join(projectTmp, 'cases')), false);
   assert.equal(existsSync(path.join(projectTmp, 'mock')), false);
 
   // Verify extracted source signals + manual fields merged properly
-  const refinedMod = blockedRes.refinedModules[0];
+  const refinedMod = refineRes.refinedModules[0];
   assert.ok(refinedMod.counts.apis >= 1, 'should auto-extract http.request orders/listOrders');
   assert.ok(refinedMod.counts.states >= 1, 'should auto-extract useOrderStore');
   assert.ok(refinedMod.counts.permissions >= 1, 'should auto-extract authorityMap.VIEW_ORDERS');
@@ -124,80 +121,7 @@ export const useOrderStore = defineStore('orders', () => ({}));
   assert.ok(boundaryAfterForce.apis.some((a) => a.action === 'orders/listOrders'));
   assert.ok(boundaryAfterForce.invariants.includes('无权限时隐藏操作列'));
 
-  // 5. Misconfigured `.aafe.config.json` pointing INSIDE project repo -> MUST block and never write inside project
-  await write('.aafe.config.json', JSON.stringify({
-    e2e: {
-      localMock: {
-        dataRoot: path.join(projectTmp, 'illegal-e2e-inside-repo'),
-        casesRel: 'cases',
-        mockRel: 'mock'
-      }
-    }
-  }, null, 2));
-
-  const insideRes = await refineBusinessBoundaries(projectTmp, {
-    module: orderMod.module,
-    withE2e: true,
-    env: {}
-  });
-  assert.equal(insideRes.e2eStatus.status, 'blocked');
-  assert.equal(insideRes.e2eStatus.reason, 'e2e-dir-inside-project');
-  assert.equal(existsSync(path.join(projectTmp, 'illegal-e2e-inside-repo')), false);
-
-  // 6. Properly configured EXTERNAL E2E directory -> writes & incrementally merges ONLY outside project repo
-  await write('.aafe.config.json', JSON.stringify({
-    e2e: {
-      localMock: {
-        dataRoot: externalE2eTmp,
-        casesRel: 'cases',
-        mockRel: 'mock'
-      }
-    }
-  }, null, 2));
-
-  const externalRes = await refineBusinessBoundaries(projectTmp, {
-    module: orderMod.module,
-    withE2e: true,
-    env: {}
-  });
-  assert.equal(externalRes.e2eStatus.status, 'enriched');
-
-  const caseFile = path.join(externalE2eTmp, 'cases', `${orderMod.module}.boundary.yaml`);
-  const mockFile = path.join(externalE2eTmp, 'mock', `${orderMod.module}.boundary.mock.json`);
-  assert.equal(existsSync(caseFile), true);
-  assert.equal(existsSync(mockFile), true);
-
-  const yamlText = await readFile(caseFile, 'utf8');
-  assert.match(yamlText, /id: orders-list-query/);
-  assert.match(yamlText, /\/orders\/list/);
-
-  const mockJson = JSON.parse(await readFile(mockFile, 'utf8'));
-  assert.equal(mockJson.syntheticOnly, true);
-  assert.ok(mockJson.endpoints['ANY orders/listOrders']);
-
-  // Incremental append preserves existing manual scenario & adds only new scenario
-  await writeFile(caseFile, `${yamlText}# manual-marker\n`, 'utf8');
-  await refineBusinessBoundaries(projectTmp, {
-    module: orderMod.module,
-    withE2e: true,
-    env: {},
-    userFlows: [
-      {
-        id: 'orders-export-csv',
-        title: '订单导出',
-        route: '/orders/list',
-        steps: ['点击导出按钮'],
-        assertions: ['触发合成下载']
-      }
-    ]
-  });
-  const mergedYaml = await readFile(caseFile, 'utf8');
-  assert.match(mergedYaml, /# manual-marker/, 'existing user content must be preserved');
-  assert.match(mergedYaml, /id: orders-list-query/);
-  assert.match(mergedYaml, /id: orders-export-csv/);
-
-  console.log('test-analyze-refine: ok');
+  console.log('analyze refine tests passed');
 } finally {
   await rm(projectTmp, { recursive: true, force: true });
-  await rm(externalE2eTmp, { recursive: true, force: true });
 }

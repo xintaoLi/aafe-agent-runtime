@@ -30,10 +30,6 @@ import { resolveCursorMcpForRun, toCursorMcpServers } from './agentMcp.js';
 import { CONTEXT_FORMATS, renderContextPackage } from '../ide-bridge/context/render.js';
 import { renderImpactMarkdown } from '../knowledge/report/impactMarkdown.js';
 import { listRuns, replayRun } from '../agent-platform/state/RunStore.js';
-import { loadE2eConfig, NEED_BASE_URL_PROMPT, NEED_URL_ROLE_PROMPT } from '../testing/e2e/config.js';
-import { runLocalMockCommand } from '../testing/e2e/localMock.js';
-import { NEED_AUTH_PROMPT } from '../testing/e2e/auth.js';
-import { withE2eConfigRoots } from '../testing/e2e/configContext.js';
 
 /**
  * CLI surface for the agent platform (RFC §25).
@@ -371,24 +367,26 @@ async function replayStoredRun(root, options) {
  * because spawning the project's suite is a side effect the caller must own.
  */
 export async function runTestCommand(root, args = []) {
-  return withE2eConfigRoots(root, args, () => runTestWithConfig(root, args));
-}
-
-async function runTestWithConfig(root, args = []) {
   const options = parsePlatformArgs(args);
   if (options.inlineToken !== undefined) {
     console.error('拒绝从命令行读取令牌：不要使用 --token <值>。请写到 `.aafe/config.json` 的 repo.githubAccessToken / repo.gongfengAccessToken，或环境变量 GITHUB_TOKEN / GIT_PRIVATE_TOKEN。');
     process.exitCode = 3;
     return null;
   }
-  if (options.prPending || options.prUrl === '') {
-    console.error('缺少 PR 链接。请提供 GitHub pull 或工蜂 merge_requests 完整 URL。');
-    process.exitCode = 3;
-    return null;
+
+  if (options.localMock || options.prUrl || options.coverage) {
+    const payload = {
+      status: 'delegated',
+      command: 'aafe test',
+      delegatedTo: 'bklog-e2e',
+      message: 'aafe-agent-runtime 已移除全部内置 E2E 功能，请统一使用独立工具 `bklog-e2e`（如 `bklog-e2e mock` / `bklog-e2e impact` / `bklog-e2e smoke` / `bklog-e2e enrich-boundary`）。'
+    };
+    console.log(JSON.stringify(payload, null, 2));
+    return payload;
   }
 
   const analyzeGuard = await inspectAnalyzeModules(root);
-  if (analyzeGuard?.empty && (options.diff !== undefined || (!options.coverage && !options.prUrl && !options.localMock))) {
+  if (analyzeGuard?.empty && options.diff !== undefined) {
     const payload = {
       status: 'failed',
       command: 'aafe test',
@@ -405,53 +403,18 @@ async function runTestWithConfig(root, args = []) {
     return payload;
   }
 
-  if (options.localMock) {
-    const payload = runLocalMockCommand(root, {
-      run: options.run === true,
-      write: options.writeCases === true
-    });
-    console.log(JSON.stringify({ command: 'aafe test --local-mock', ...payload }, null, 2));
-    if (payload.status === 'failed') process.exitCode = 1;
-    return payload;
-  }
-
-  const e2e = await loadE2eConfig(root, null, {
-    baseUrl: options.baseUrl,
-    urlRole: options.urlRole,
-    authMode: options.authMode,
-    authEnv: options.authEnv,
-    storageState: options.storageState
-  });
-  if (!e2e.enabled && (options.run || options.coverage || options.prUrl)) {
-    console.error('E2E 未启用。运行 `aafe e2e enable`，或在 `aafe init` / `aafe update --interactive` 时选择启用。');
-    process.exitCode = 3;
-    return null;
-  }
-
-  const scenario = options.coverage ? 'coverage' : (options.prUrl ? 'pr' : 'changes');
+  const scenario = 'changes';
   const task = createTask({
     kind: 'test',
-    goal: options.goal
-      || options.requirement
-      || options.positional
-      || (scenario === 'coverage' ? 'full functional coverage from analyze' : 'verify the current change'),
-    requirement: options.requirement || options.positional || (scenario === 'coverage' ? 'full coverage from analyze' : null),
-    diffRef: options.diff !== undefined ? (options.diff || null) : (scenario === 'changes' ? null : undefined),
+    goal: options.goal || options.requirement || options.positional || 'verify the current change',
+    requirement: options.requirement || options.positional || null,
+    diffRef: options.diff !== undefined ? (options.diff || null) : null,
     scenario,
-    prUrl: options.prUrl || null,
-    baseUrl: e2e.baseUrl,
-    urlRole: e2e.urlRole,
-    authMode: e2e.authMode,
-    authEnv: e2e.authEnv,
-    storageState: options.storageState ?? null,
-    e2eWrite: options.writeCases,
-    e2eUpdate: options.update === true,
-    e2eForce: options.force === true,
     dryRun: options.dryRun === true
   });
 
   const { result, warnings } = await executeTask(root, task, options, {
-    allowTestExecution: options.run === true
+    allowTestExecution: false
   });
 
   const plan = result.results?.['test-planning']?.result ?? null;
@@ -464,7 +427,7 @@ async function runTestWithConfig(root, args = []) {
     scenario,
     runId: result.runId,
     plan: plan
-      ? { id: plan.id, risk: plan.risk, scenarios: plan.scenarios?.length ?? 0, layers: plan.layers ?? null, e2eApplicable: plan.e2eApplicable ?? null }
+      ? { id: plan.id, risk: plan.risk, scenarios: plan.scenarios?.length ?? 0, e2eDelegatedTo: 'bklog-e2e' }
       : null,
     scenarios: plan?.scenarios ?? [],
     generated: generation?.files?.map((file) => file.path) ?? [],
@@ -472,65 +435,12 @@ async function runTestWithConfig(root, args = []) {
     execution: execution
       ? { status: execution.status, reason: execution.reason ?? null, ...(execution.result ?? {}) }
       : null,
-    reportDir: execution?.result?.reportDir ?? null,
-    htmlPath: execution?.result?.htmlPath ?? null,
-    verdict: execution?.result?.verdict ?? (plan?.blocked ? 'blocked' : null),
-    needInput: execution?.needInput ?? execution?.result?.needInput ?? null,
-    askUser: execution?.askUser ?? execution?.result?.askUser ?? false,
-    prompt: execution?.prompt ?? execution?.result?.prompt ?? null,
-    persistBaseUrl: false,
-    urlRole: e2e.urlRole ?? null,
     nodes: result.nodes.map(compactNode),
     runRef: result.runRef,
     warnings
   };
 
-  if (execution?.result?.status === 'failed') {
-    payload.nextCommand = execution.result.jsonPath
-      ? `aafe diagnose --failure=${execution.result.jsonPath}`
-      : 'aafe diagnose --failure=<report>  (or rerun: the report is saved under .aafe/e2e/reports)';
-  }
-  const executionSkipped = execution?.status === 'skipped';
-  const skipAskingUrl = executionSkipped && [
-    'e2e-not-applicable',
-    'e2e-not-enabled',
-    'pr-fetch-blocked'
-  ].includes(execution?.reason);
-  if (
-    options.run
-    && !e2e.baseUrlConfigured
-    && !skipAskingUrl
-    && (payload.needInput === 'baseUrl' || !executionSkipped)
-  ) {
-    payload.needInput = 'baseUrl';
-    payload.askUser = true;
-    payload.prompt = NEED_BASE_URL_PROMPT;
-    payload.nextCommand = rebuildTestCommand(options);
-    payload.persistBaseUrl = false;
-    console.error(NEED_BASE_URL_PROMPT);
-  }
-  if (options.run && payload.needInput === 'urlRole') {
-    payload.askUser = true;
-    payload.prompt = NEED_URL_ROLE_PROMPT;
-    payload.nextCommand = rebuildTestCommand(options, { urlRolePlaceholder: true });
-    payload.persistBaseUrl = false;
-    console.error(NEED_URL_ROLE_PROMPT);
-  }
-  if (options.run && payload.needInput === 'auth') {
-    payload.askUser = true;
-    payload.prompt = payload.prompt || NEED_AUTH_PROMPT;
-    payload.nextCommand = rebuildTestCommand(options, { authPlaceholder: true });
-    payload.persistBaseUrl = false;
-    console.error(payload.prompt);
-  }
   console.log(JSON.stringify(payload, null, 2));
-  if (plan?.blocked) {
-    process.exitCode = 3;
-    return payload;
-  }
-  if (execution?.result?.verdict && execution.result.verdict !== 'passed') {
-    process.exitCode = execution.result.verdict === 'blocked' ? 3 : execution.result.verdict === 'uncertain' ? 4 : 2;
-  }
   return payload;
 }
 

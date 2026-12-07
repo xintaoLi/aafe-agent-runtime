@@ -272,12 +272,11 @@ async function testLayeredInit() {
     const sddRule = await readFile(path.join(root, '.cursor/rules/web/aafe-sdd-gate.mdc'), 'utf8');
     assert.match(sddRule, /bklog\/web\/\.aafe\/runtime\/sdd\/SKILL\.md/);
 
-    const fromPr = await readFile(path.join(root, '.cursor/skills/web/aafe-test-from-pr/SKILL.md'), 'utf8');
-    assert.match(fromPr, /aafe test --pr/);
-    assert.match(fromPr, /Do \*\*not\*\* install or run/);
-    const fromPrRule = await readFile(path.join(root, '.cursor/rules/web/aafe-test-from-pr.mdc'), 'utf8');
-    assert.match(fromPrRule, /alwaysApply: false/);
-    assert.equal(await exists(path.join(installRoot, '.aafe/runtime/skills/aafe-test-from-pr.md')), true);
+    assert.equal(await exists(path.join(root, '.cursor/skills/web/aafe-test-from-pr/SKILL.md')), false);
+    assert.equal(await exists(path.join(root, '.cursor/rules/web/aafe-test-from-pr.mdc')), false);
+    assert.equal(await exists(path.join(installRoot, '.aafe/runtime/skills/aafe-test-from-pr.md')), false);
+    assert.equal(await exists(path.join(installRoot, 'aafe.e2e.vite.mjs')), false);
+    assert.equal(await exists(path.join(installRoot, 'local.settings.e2e.aafe.cjs')), false);
 
     const doctor = await doctorProject(installRoot);
     assert.equal(doctor.missing.length, 0, `missing: ${doctor.missing.join(', ')}`);

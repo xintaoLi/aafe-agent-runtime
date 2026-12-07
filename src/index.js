@@ -39,7 +39,6 @@ export { discoverProjectEntries } from './static-analysis/entryDiscover.js';
 export { discoverProjectTargets, resolveEntryScopeDecision } from './static-analysis/entryScope.js';
 export { BusinessBoundaryStore, applyRefinementToBundle } from './static-analysis/refinement/BusinessBoundaryStore.js';
 export { inspectBusinessBoundaryGaps, refineBusinessBoundaries } from './static-analysis/refinement/refineEngine.js';
-export { guardExternalE2eTarget, enrichExternalE2eAssets } from './static-analysis/refinement/e2eAssetEnricher.js';
 export {
   detectGlobalEditorConfigs,
   collectProjectGuideContext,

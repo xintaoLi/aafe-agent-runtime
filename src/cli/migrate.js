@@ -366,7 +366,7 @@ export const MIGRATIONS = [
 
   {
     id: 'retire-uitest-cursor-adapters',
-    title: '移除 .cursor 里的 uitest / ai-ui-test 适配层，改走 aafe test --pr',
+    title: '移除 .cursor 里的 uitest / ai-ui-test 适配层',
     async detect({ root }) {
       const changes = await collectUitestAdapterChanges(root);
       return changes.length > 0 ? { changes } : null;
@@ -374,6 +374,32 @@ export const MIGRATIONS = [
     async apply({ root }, plan) {
       for (const change of plan.changes) {
         await rm(path.resolve(root, change.from), { recursive: true, force: true });
+      }
+    }
+  },
+
+  {
+    id: 'retire-internal-e2e-artifacts',
+    title: '清理旧版内置 E2E 遗留配置、无效目录及脚手架文件（已统一收口至 bklog-e2e）',
+    async detect({ root }) {
+      const changes = await collectLegacyInternalE2eChanges(root);
+      return changes.length > 0 ? { changes } : null;
+    },
+    async apply({ root }, plan) {
+      for (const change of plan.changes) {
+        if (change.action === 'remove') {
+          await rm(path.resolve(root, change.from), { recursive: true, force: true });
+        } else if (change.action === 'strip-config-e2e') {
+          const file = path.join(root, CONFIG_FILE);
+          const config = await readJson(file);
+          if (config && typeof config === 'object' && Object.hasOwn(config, 'e2e')) {
+            if (config.e2e?.githubAccessToken != null || config.e2e?.gongfengAccessToken != null) {
+              config.repo = resolveRepoConfig(config);
+            }
+            delete config.e2e;
+            await writeJson(file, config);
+          }
+        }
       }
     }
   }
@@ -709,14 +735,105 @@ async function walkUitestLeftovers(dir, root, acc = []) {
     const from = path.relative(root, full).split(path.sep).join('/');
     if (entry.isDirectory()) {
       if (entry.name === 'ai-ui-test') {
-        acc.push({ action: 'remove', from, to: null, detail: '由 aafe test --pr 取代，禁止残留 uitest 适配层' });
+        acc.push({ action: 'remove', from, to: null, detail: '旧版 uitest 适配层已废弃，统一由独立 bklog-e2e 承接' });
         continue;
       }
       await walkUitestLeftovers(full, root, acc);
       continue;
     }
     if (entry.name === 'uitest-from-pr.mdc') {
-      acc.push({ action: 'remove', from, to: null, detail: '由 aafe test --pr 取代' });
+      acc.push({ action: 'remove', from, to: null, detail: '旧版 uitest 规则已废弃' });
+    }
+  }
+  return acc;
+}
+
+const LEGACY_INTERNAL_E2E_ROOT_FILES = [
+  'aafe.e2e.vite.mjs',
+  'aafe.e2e.vite.js',
+  'aafe.e2e.vite.cjs',
+  'aafe.e2e.webpack.cjs',
+  'aafe.e2e.webpack.js',
+  'local.settings.e2e.aafe.cjs',
+  'local.settings.e2e.aafe.js'
+];
+
+/**
+ * Collect obsolete internal E2E files, directories, Cursor adapters and
+ * `.aafe/config.json -> e2e` blocks left over from older aafe-agent-runtime versions.
+ * Strictly preserves root `.aafe.config.json` (used by standalone external `bklog-e2e`).
+ */
+export async function collectLegacyInternalE2eChanges(root) {
+  const changes = [];
+  const seen = new Set();
+  const push = (change) => {
+    const key = `${change.action}:${change.from}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    changes.push(change);
+  };
+
+  for (const rel of LEGACY_INTERNAL_E2E_ROOT_FILES) {
+    if (await pathExists(path.join(root, rel))) {
+      push({
+        action: 'remove',
+        from: rel,
+        to: null,
+        detail: '旧版内置 E2E 脚手架文件，已由独立仓库 bklog-e2e 统一收口'
+      });
+    }
+  }
+
+  for (const rel of ['.aafe/e2e', '.aafe/runtime/skills/aafe-test-from-pr.md']) {
+    if (await pathExists(path.join(root, rel))) {
+      push({
+        action: 'remove',
+        from: rel,
+        to: null,
+        detail: '旧版内置 E2E 目录/技能，已由独立仓库 bklog-e2e 统一收口'
+      });
+    }
+  }
+
+  const config = await readJson(path.join(root, CONFIG_FILE));
+  if (config && typeof config === 'object' && Object.hasOwn(config, 'e2e')) {
+    push({
+      action: 'strip-config-e2e',
+      from: `${CONFIG_FILE} → e2e`,
+      to: null,
+      detail: '移除旧版 .aafe/config.json 内置 e2e 配置块（保留仓库外 .aafe.config.json 绑定）'
+    });
+  }
+
+  const cursorRoots = [path.join(root, '.cursor')];
+  const workspaceRel = config?.workspace?.workspaceRoot;
+  if (typeof workspaceRel === 'string' && workspaceRel !== '.') {
+    cursorRoots.push(path.resolve(root, workspaceRel, '.cursor'));
+  }
+  for (const cursorRoot of cursorRoots) {
+    for (const change of await walkLegacyE2eCursorAdapters(cursorRoot, root)) {
+      push(change);
+    }
+  }
+
+  return changes;
+}
+
+async function walkLegacyE2eCursorAdapters(dir, root, acc = []) {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    const from = path.relative(root, full).split(path.sep).join('/');
+    if (entry.isDirectory()) {
+      if (entry.name === 'aafe-test-from-pr') {
+        acc.push({ action: 'remove', from, to: null, detail: '旧版内置 E2E PR 测试技能，已迁移至 bklog-e2e' });
+        continue;
+      }
+      await walkLegacyE2eCursorAdapters(full, root, acc);
+      continue;
+    }
+    if (entry.name === 'aafe-test-from-pr.mdc') {
+      acc.push({ action: 'remove', from, to: null, detail: '旧版内置 E2E PR 测试规则，已迁移至 bklog-e2e' });
     }
   }
   return acc;

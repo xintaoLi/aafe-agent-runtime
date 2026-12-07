@@ -19,19 +19,22 @@
  */
 
 import { normalizeModuleId } from '../../knowledge/model/index.js';
-import { loadE2eConfig } from '../../testing/e2e/config.js';
-import { buildInventoryPack } from '../../testing/e2e/inventory.js';
-import { planTestLayers, shouldRouteToUnitChain } from '../../testing/e2e/layers.js';
-import { matchExistingCases } from '../../testing/e2e/match.js';
-import { isRealRoute, normalizeEntry } from '../../testing/e2e/yaml.js';
 import { filePathMatches, normalizeRouteRecord } from '../../static-analysis/routes/normalize.js';
 
+function isRealRoute(routePath) {
+  const value = String(routePath ?? '').trim();
+  return Boolean(value && value.startsWith('/') && !value.includes('*') && !/^\/(?:https?:|javascript:)/i.test(value));
+}
+
+function normalizeEntry(routePath) {
+  const value = String(routePath ?? '').trim().replace(/\/:[^/]+\?$/, '');
+  if (!value) return '/';
+  return value.startsWith('/') ? value : `/${value}`;
+}
+
 /**
- * Build a test plan from what the platform already knows (RFC §15).
- *
- * Every scenario is derived from a concrete artifact — an affected route, a
- * feature with code evidence, or a business rule — so the plan can be traced
- * back and never invents a screen that does not exist.
+ * Build a deterministic test plan from impact & architecture knowledge.
+ * Note: UI/E2E execution is delegated to external standalone `bklog-e2e`.
  */
 export async function buildTestPlan({
   impact,
@@ -39,13 +42,8 @@ export async function buildTestPlan({
   requirement = '',
   runners,
   scenario = 'changes',
-  root = process.cwd(),
   changedFiles = []
 }) {
-  if (scenario === 'coverage') {
-    return buildCoveragePlan({ knowledge, requirement, runners, root });
-  }
-
   let scopedImpact = impact;
   if (knowledge && changedFiles.length > 0) {
     const extraModules = [];
@@ -65,97 +63,12 @@ export async function buildTestPlan({
     }
   }
 
-  const layers = planTestLayers(
-    changedFiles.length > 0
-      ? changedFiles
-      : (scopedImpact?.affectedFiles ?? []).map((item) => item.path ?? item.file ?? item.id)
-  );
-
-  if (shouldRouteToUnitChain(layers)) {
-    const base = await buildImpactPlan({ impact: scopedImpact, knowledge, requirement, runners, changedFiles });
-    const matchedCases = await matchPlanCases(root, base, changedFiles);
-    return {
-      ...base,
-      scenario,
-      layers,
-      matchedCases,
-      e2eApplicable: false,
-      scenarios: base.scenarios.filter((item) => item.kind !== 'e2e')
-    };
-  }
-
   const base = await buildImpactPlan({ impact: scopedImpact, knowledge, requirement, runners, changedFiles });
-  const matchedCases = await matchPlanCases(root, base, changedFiles);
   return {
     ...base,
     scenario,
-    layers,
-    matchedCases,
-    e2eApplicable: layers.primary === 'e2e' || base.scenarios.some((item) => item.kind === 'e2e')
-  };
-}
-
-async function matchPlanCases(root, plan, changedFiles = []) {
-  if (!root) return [];
-  const config = await loadE2eConfig(root);
-  const routeHints = (plan.scenarios ?? [])
-    .map((item) => item.source?.path)
-    .filter((item) => isRealRoute(item));
-  return matchExistingCases(config.casesDirAbs, { routeHints, frontendPaths: changedFiles });
-}
-
-async function buildCoveragePlan({ knowledge, requirement, runners, root }) {
-  const config = await loadE2eConfig(root);
-  const pack = await buildInventoryPack({ knowledge, root, casesDir: config.casesDirAbs });
-  const scenarios = [];
-  const evidence = [];
-  if (!pack.ok) {
-    return {
-      id: `plan:${Date.now().toString(36)}`,
-      requirement: requirement || 'full coverage from analyze',
-      risk: 'low',
-      scenario: 'coverage',
-      runner: { e2e: runners?.e2e?.id ?? 'playwright', unit: runners?.unit?.id ?? null },
-      scenarios: [],
-      existingTests: [],
-      coverageGaps: [{ moduleId: '*', reason: pack.error ?? 'analyze-output-missing' }],
-      evidence: [],
-      inventory: pack
-    };
-  }
-
-  for (const chain of pack.suggestedChains) {
-    const entry = chain.entryHints?.[0];
-    if (!isRealRoute(entry)) continue;
-    scenarios.push({
-      id: chain.id,
-      caseId: chain.kind === 'feature' ? null : chain.id,
-      title: chain.title,
-      kind: 'e2e',
-      steps: [`Navigate to ${entry}`, 'Wait for the page to load'],
-      expected: ['No console errors', 'No HTTP errors'],
-      priority: chain.kind === 'feature' ? 'normal' : 'critical',
-      source: { type: chain.kind === 'feature' ? 'feature' : 'route', path: normalizeEntry(entry), moduleId: chain.moduleId, file: chain.file, coverage: chain.coverage },
-      relatedFeature: chain.featureId ?? null
-    });
-    evidence.push({ type: 'route', file: chain.file ?? chain.moduleId, reason: `route ${entry}` });
-  }
-
-  return {
-    id: `plan:${Date.now().toString(36)}`,
-    requirement: requirement || 'full coverage from analyze',
-    risk: 'medium',
-    scenario: 'coverage',
-    runner: { e2e: runners?.e2e?.id ?? 'playwright', unit: runners?.unit?.id ?? null },
-    scenarios: dedupe(scenarios),
-    existingTests: pack.matchedCases.map((item) => item.file),
-    coverageGaps: (pack.verification?.missingFeatures ?? []).map((item) => ({
-      moduleId: item.id,
-      reason: item.reason
-    })),
-    evidence: evidence.slice(0, 40),
-    inventory: pack,
-    e2eApplicable: scenarios.length > 0
+    e2eApplicable: false,
+    e2eDelegatedTo: 'bklog-e2e'
   };
 }
 
@@ -172,16 +85,14 @@ async function buildImpactPlan({ impact, knowledge, requirement = '', runners, c
     scenarios.push({
       id: `scenario:route:${slug(route.path)}`,
       title: `${route.moduleId}: ${route.path} still renders and responds`,
-      kind: 'e2e',
+      kind: 'integration',
       steps: [
-        `Navigate to ${route.path}`,
-        'Wait for the primary content of the page to settle',
-        'Exercise the interaction touched by this change'
+        `Reach route ${route.path} (execute UI/E2E checks via standalone bklog-e2e)`,
+        'Verify expected view state and data bindings'
       ],
       expected: [
-        'The route renders without a runtime or console error',
-        'Data required by the view is present',
-        'No regression in the surrounding navigation'
+        'The route renders without runtime errors',
+        'Required state/data contract remains intact'
       ],
       priority: priorityFor(route.score, impact?.risk),
       source: { type: 'route', moduleId: route.moduleId, path: normalizeEntry(route.path), file: route.file ?? null }
@@ -194,13 +105,12 @@ async function buildImpactPlan({ impact, knowledge, requirement = '', runners, c
     scenarios.push({
       id: `scenario:feature:${slug(feature.id ?? feature.label)}`,
       title: `Feature "${feature.label}" keeps working after the change`,
-      kind: 'e2e',
+      kind: 'integration',
       steps: [
-        `Reach the entry point of "${feature.label}"`,
-        'Perform the feature\'s primary user action',
-        'Verify the resulting state'
+        `Exercise entry point of "${feature.label}"`,
+        'Verify resulting state'
       ],
-      expected: [`"${feature.label}" behaves as before the change`],
+      expected: [`"${feature.label}" behaves as expected`],
       priority: priorityFor(feature.score, impact?.risk),
       source: { type: 'feature', id: feature.id, file: anchor?.file ?? null }
     });
@@ -238,13 +148,11 @@ async function buildImpactPlan({ impact, knowledge, requirement = '', runners, c
     requirement: requirement || null,
     risk: impact?.risk ?? 'low',
     runner: {
-      e2e: runners?.e2e?.id ?? null,
+      e2e: null,
       unit: runners?.unit?.id ?? null
     },
     scenarios: dedupe(scenarios).sort(byPriority),
     existingTests: existing,
-    // Blind spots are the point of the plan: modules in the blast radius with
-    // no covering test today are exactly where a regression will slip through.
     coverageGaps: coverageGaps(affectedModules, existing),
     evidence: evidence.slice(0, 20)
   };
@@ -295,10 +203,6 @@ async function routesForChangedFiles(knowledge, changedFiles) {
   }
   if (routes.length > 0) return routes.slice(0, 15);
 
-  // Deep view components are often owned by a feature module while the route
-  // lives in a separate router module. Fall back to semantic path affinity,
-  // but only among routes proven by the analyzer (never synthesize a URL from
-  // the component filename).
   const candidates = [];
   for (const entry of modules) {
     const slice = await knowledge.getModule(normalizeModuleId(entry.id));

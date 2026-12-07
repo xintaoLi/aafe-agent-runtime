@@ -66,8 +66,7 @@ async function probeEditors(baseDir) {
   for (const adapter of Object.values(EDITOR_ADAPTERS)) {
     if (adapter.dirName) {
       probe[adapter.id] = await probePath(baseDir, adapter.dirName, 'dir');
-    }
-    if (adapter.rootFile) {
+    } else if (adapter.rootFile) {
       probe[adapter.id] = await probePath(baseDir, adapter.rootFile, 'file');
     }
   }

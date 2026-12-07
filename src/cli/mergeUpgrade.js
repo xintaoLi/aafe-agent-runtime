@@ -260,15 +260,10 @@ async function mergeUpgradeConfig(root, profile, { dryRun, backupRoot }) {
     }
   }
 
-  // Clear obsolete webpackConfig when active buildTool is vite and root webpack.config.js does not exist
-  if (
-    profile.buildTool === 'vite'
-    && next.e2e?.devServer?.buildTool === 'vite'
-    && next.e2e?.devServer?.webpackConfig === 'webpack.config.js'
-    && !profile.rootHasWebpack
-  ) {
-    next.e2e.devServer.webpackConfig = null;
-    details.push('e2e.devServer.webpackConfig: "webpack.config.js" → null（已切换 Vite）');
+  // Remove legacy internal e2e config block (all E2E lives in standalone bklog-e2e via .aafe.config.json)
+  if (Object.hasOwn(next, 'e2e')) {
+    delete next.e2e;
+    details.push('移除旧版内置 e2e 配置块（E2E 统一收口至独立 bklog-e2e）');
   }
 
   // Record activeStack metadata for downstream skills & future upgrades

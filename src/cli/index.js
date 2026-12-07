@@ -10,7 +10,6 @@ import { runConfigUiCommand } from './configUi.js';
 import { runTaskCompletion } from './taskCompletion.js';
 import { runPatternCommand } from './patterns.js';
 import { runSkillsCommand } from './skills.js';
-import { runE2eSetupCommand } from './e2eSetup.js';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { runFileLicenseCommand } from './fileLicense.js';
@@ -180,7 +179,12 @@ export async function runCli(argv) {
   }
 
   if (command === 'e2e') {
-    await runE2eSetupCommand(process.cwd(), argv.slice(3));
+    console.log(JSON.stringify({
+      status: 'delegated',
+      command: 'aafe e2e',
+      delegatedTo: 'bklog-e2e',
+      message: 'aafe-agent-runtime 已移除所有内置 E2E 功能并统一收口至独立工具 bklog-e2e。请使用 `bklog-e2e init|doctor|mock|impact|smoke|weekly|enrich-boundary`。'
+    }, null, 2));
     return;
   }
 
@@ -360,8 +364,8 @@ Commands:
   plan      Show the planner decision trace for a task
   run       Run the Planner + Orchestrator loop for a task
   pipeline  Run the legacy skill pipeline (former "run" behaviour)
-  test      Plan/generate Playwright YAML cases from analyze, diff or PR; --run executes e2e
-  e2e       Enable/disable Playwright E2E later (aafe e2e enable|disable|status|install|auth)
+  test      Plan unit/integration tests from analyze or diff (UI/E2E delegated to bklog-e2e)
+  e2e       [Deprecated] All E2E capabilities are consolidated into standalone bklog-e2e
   repo      GitHub PR via repo.githubAccessToken (aafe repo pr). Does not require gh
   diagnose  Turn a failing test report into a located root cause
   task      Manage isolated durable Cursor Cloud tasks (create|list|status|continue|cancel|recover)

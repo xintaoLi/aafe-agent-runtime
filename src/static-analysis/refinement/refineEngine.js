@@ -28,7 +28,6 @@ import {
   computeCompletenessScore,
   detectRefinementGaps
 } from './BusinessBoundaryStore.js';
-import { enrichExternalE2eAssets, guardExternalE2eTarget } from './e2eAssetEnricher.js';
 
 /**
  * Inspect existing analyze output and rank modules with incomplete business boundaries.
@@ -43,7 +42,10 @@ export async function inspectBusinessBoundaryGaps(root, options = {}) {
       output,
       message: `No analyzed modules found under ${output}. Run \`aafe analyze\` first.`,
       modules: [],
-      e2eTarget: guardExternalE2eTarget(root, options.env)
+      e2eTarget: {
+        delegatedTo: 'bklog-e2e',
+        hint: 'E2E 能力已统一收口至独立工具 bklog-e2e，可运行 `bklog-e2e enrich-boundary` 补全仓库外用例与 Mock。'
+      }
     };
   }
 
@@ -98,7 +100,10 @@ export async function inspectBusinessBoundaryGaps(root, options = {}) {
     output,
     moduleCount: reports.length,
     incompleteCount: reports.filter((r) => r.gaps.length > 0).length,
-    e2eTarget: summarizeE2eGuard(guardExternalE2eTarget(root, options.env)),
+    e2eTarget: {
+      delegatedTo: 'bklog-e2e',
+      hint: 'E2E 能力已统一收口至独立工具 bklog-e2e，可运行 `bklog-e2e enrich-boundary` 补全仓库外用例与 Mock。'
+    },
     modules: reports
   };
 }
@@ -212,7 +217,6 @@ export async function refineBusinessBoundaries(root, options = {}) {
 
   const manualPatch = await loadManualPatch(root, options);
   const refinedResults = [];
-  let e2eBlockedNotice = null;
 
   for (const target of targets) {
     const extracted = await extractBoundaryPatchFromFiles(root, target.moduleId, target.files);
@@ -230,21 +234,12 @@ export async function refineBusinessBoundaries(root, options = {}) {
 
     let e2eResult = null;
     if (options.withE2e) {
-      e2eResult = enrichExternalE2eAssets(root, refined, { dryRun: Boolean(options.dryRun), env: options.env });
-      if (e2eResult.status === 'blocked') {
-        e2eBlockedNotice = {
-          reason: e2eResult.reason,
-          prompt: e2eResult.prompt
-        };
-      } else if (e2eResult.status === 'pass' && !options.dryRun) {
-        refined = await store.upsertModule(target.moduleId, {
-          e2eCoverage: {
-            cases: e2eResult.cases,
-            mocks: e2eResult.mocks,
-            lastSyncedAt: new Date().toISOString()
-          }
-        });
-      }
+      e2eResult = {
+        status: 'delegated',
+        delegatedTo: 'bklog-e2e',
+        command: `bklog-e2e enrich-boundary --module=${target.moduleId}`,
+        prompt: 'aafe-agent-runtime 已移除内置 E2E 功能，请通过独立工具 `bklog-e2e enrich-boundary` 在仓库外 dataRoot 补全合成 Case 与 Mock。'
+      };
     }
 
     if (!options.dryRun) {
@@ -276,7 +271,12 @@ export async function refineBusinessBoundaries(root, options = {}) {
     refinedCount: refinedResults.length,
     refinedModules: refinedResults,
     e2eStatus: options.withE2e
-      ? (e2eBlockedNotice ? { status: 'blocked', ...e2eBlockedNotice } : { status: 'enriched' })
+      ? {
+        status: 'delegated',
+        delegatedTo: 'bklog-e2e',
+        command: 'bklog-e2e enrich-boundary',
+        prompt: 'aafe-agent-runtime 已移除内置 E2E 功能，请使用独立工具 `bklog-e2e enrich-boundary` 补全仓库外 E2E 用例与 Mock。'
+      }
       : { status: 'skipped' }
   };
 }

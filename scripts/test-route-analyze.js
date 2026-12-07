@@ -30,7 +30,11 @@ import { partitionModules } from '../src/static-analysis/modules/partition.js';
 import { resolveRoutesFromEntries } from '../src/static-analysis/routes/resolveRoutes.js';
 import { filePathMatches, joinRoutePath, normalizeRouteRecord } from '../src/static-analysis/routes/normalize.js';
 import { buildTestPlan } from '../src/agents/test-agent/plan.js';
-import { isRealRoute } from '../src/testing/e2e/yaml.js';
+
+function isRealRoute(routePath) {
+  const value = String(routePath ?? '').trim();
+  return Boolean(value && value.startsWith('/') && !value.includes('*') && !/^\/(?:https?:|javascript:)/i.test(value));
+}
 
 assert.equal(joinRoutePath('/manage', 'clean-templates'), '/manage/clean-templates');
 assert.equal(joinRoutePath('/manage/clean-templates', 'list'), '/manage/clean-templates/list');

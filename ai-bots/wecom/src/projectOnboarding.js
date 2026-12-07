@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { isE2eDevInitialized } from '../../../src/cli/e2eDevSetup.js';
-import { initializeWeComProject } from './project.js';
+import { initializeWeComProject, isExternalE2eBound } from './project.js';
 
 export function createProjectOnboarding({ config, workspaces, initialize = initializeWeComProject }) {
   const running = new Map();
@@ -31,7 +30,7 @@ export function createProjectOnboarding({ config, workspaces, initialize = initi
         const registered = workspaces.list().find((item) => item.id === match[2]);
         const item = await identity(registered);
         if (!item) return '未找到可初始化的本地项目，请使用已配置的工作区 ID。';
-        if (await isE2eDevInitialized(item.cwd)) return `项目 ${item.id} 已初始化，直接使用现有 E2E 配置，不重复初始化。`;
+        if (await isExternalE2eBound(item.cwd)) return `项目 ${item.id} 已绑定外部 bklog-e2e，直接使用现有 .aafe.config.json 配置，不重复初始化。`;
         if (match[1] === '暂不初始化') {
           if (running.has(item.key)) return `项目 ${item.id} 正在执行已确认的初始化。`;
           await mkdir(path.dirname(statePath(item)), { recursive: true });

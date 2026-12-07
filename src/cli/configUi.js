@@ -28,9 +28,8 @@ import { listAgentModels } from './agentModels.js';
 import { normalizeMcpServers, resolveAgentMcpConfig } from './agentMcp.js';
 import { resolveWorkflowModeConfig } from './workflowMode.js';
 import { resolveSubmitConfig } from './submitConfig.js';
-import { resolveRepoConfig, stripLegacyE2eRepoTokens } from './repoConfig.js';
+import { resolveRepoConfig } from './repoConfig.js';
 import { defaultTapdConfigTemplate } from './tapdConfig.js';
-import { DEFAULT_E2E_CONFIG } from '../testing/e2e/config.js';
 
 const CONFIG_FILE = '.aafe/config.json';
 const DEFAULT_HOST = '127.0.0.1';
@@ -156,7 +155,6 @@ export function buildConfigForm(projectConfig = {}) {
   const agent = resolveAgentModeConfig(projectConfig);
   const mcp = agent.mcp ?? {};
   const tapd = projectConfig.tapd && typeof projectConfig.tapd === 'object' ? projectConfig.tapd : {};
-  const e2e = { ...DEFAULT_E2E_CONFIG, ...(projectConfig.e2e ?? {}) };
   return {
     workflow: resolveWorkflowModeConfig(projectConfig).workflow,
     submitCli: resolveSubmitConfig(projectConfig).cli,
@@ -183,11 +181,6 @@ export function buildConfigForm(projectConfig = {}) {
       username: tapd.username ?? '',
       api_password: tapd.api_password ?? '',
       workspace_id: tapd.workspace_id ?? ''
-    },
-    e2e: {
-      enabled: e2e.enabled !== false,
-      baseUrlEnv: e2e.baseUrlEnv ?? DEFAULT_E2E_CONFIG.baseUrlEnv,
-      baseUrl: e2e.baseUrl ?? ''
     }
   };
 }
@@ -231,13 +224,7 @@ export function applyConfigForm(existing = {}, form = {}) {
     next.tapd = { ...existing.tapd, enabled: false };
   }
 
-  next.e2e = stripLegacyE2eRepoTokens({
-    ...DEFAULT_E2E_CONFIG,
-    ...(existing.e2e ?? {}),
-    enabled: form.e2e?.enabled !== false,
-    baseUrlEnv: String(form.e2e?.baseUrlEnv ?? existing.e2e?.baseUrlEnv ?? DEFAULT_E2E_CONFIG.baseUrlEnv),
-    baseUrl: emptyToNull(form.e2e?.baseUrl ?? existing.e2e?.baseUrl)
-  });
+  delete next.e2e;
   return next;
 }
 
@@ -265,10 +252,7 @@ function managedPreview(config) {
     submit: config.submit ?? null,
     repo: config.repo ?? null,
     agent: config.agent ?? null,
-    tapd: config.tapd ?? null,
-    e2e: config.e2e
-      ? { enabled: config.e2e.enabled, baseUrlEnv: config.e2e.baseUrlEnv, baseUrl: config.e2e.baseUrl }
-      : null
+    tapd: config.tapd ?? null
   };
 }
 

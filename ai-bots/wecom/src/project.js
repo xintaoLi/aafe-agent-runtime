@@ -1,10 +1,21 @@
 import { readFile, access, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { normalizeWorkspace } from './workspace.js';
-import { detectE2eBuild } from '../../../src/cli/e2eBuildDetection.js';
-import { initializeE2eDev } from '../../../src/cli/e2eDevSetup.js';
 
-// Deliberately independent of Bot login/SDK/TaskManager: project setup starts no Bot.
+/**
+ * Inspect whether a local workspace has bound external standalone `bklog-e2e`
+ * via gitignored `.aafe.config.json`. Internal E2E scaffolding has been retired.
+ */
+export async function isExternalE2eBound(projectRoot) {
+  try {
+    const raw = JSON.parse(await readFile(path.join(projectRoot, '.aafe.config.json'), 'utf8'));
+    const e2e = raw?.e2e;
+    return Boolean(e2e && (e2e.repoRoot || e2e.localMock?.dataRoot || e2e.runnerCommand));
+  } catch {
+    return false;
+  }
+}
+
 export async function initializeWeComProject(root, args = [], { expectedCwd = null } = {}) {
   const values = {};
   for (const arg of args) {
@@ -29,22 +40,21 @@ export async function initializeWeComProject(root, args = [], { expectedCwd = nu
     raw, workspace: normalizeWorkspace(raw, { root: botRoot, index })
   })).filter(({ workspace }) => workspace?.id === values.workspace);
   if (matches.length !== 1) throw new Error('wecom-project-not-unique-or-not-found');
-  const { raw, workspace } = matches[0];
+  const { workspace } = matches[0];
   if (workspace.repository || !workspace.cwd) throw new Error('wecom-project-init-requires-local-checkout');
   if (expectedCwd && await realpath(workspace.cwd) !== expectedCwd) throw new Error('wecom-project-changed-since-confirmation');
   await access(path.join(workspace.cwd, 'package.json'));
-  const init = raw.e2eInit ?? {};
-  const build = await detectE2eBuild(workspace.cwd, {
-    tool: values.tool ?? init.tool, configFile: values['build-config'] ?? init.configFile
-  });
-  if (!build.tool) throw new Error(build.reason + ': specify --tool=vite|webpack|custom');
-  const defaults = {};
-  for (const key of ['enabled', 'url', 'proxyTarget', 'proxyPaths', 'secure', 'timeoutMs', 'env', 'command']) {
-    if (Object.hasOwn(init, key)) defaults[key] = init[key];
-  }
-  const result = await initializeE2eDev(workspace.cwd, { build, defaults, dryRun: values.dryRun === true });
-  return { workspace: workspace.id, projectRoot: workspace.cwd, ...result,
-    next: 'Configure project e2e.auth verification and proxy target, review generated adapter, then enable e2e.devServer. No build, login or Bot was started.' };
+
+  const bound = await isExternalE2eBound(workspace.cwd);
+  return {
+    workspace: workspace.id,
+    projectRoot: workspace.cwd,
+    delegatedTo: 'bklog-e2e',
+    initialized: bound,
+    next: bound
+      ? 'External bklog-e2e is already bound via .aafe.config.json.'
+      : 'All E2E capabilities are consolidated into standalone bklog-e2e. Run `bklog-e2e init` inside the target project.'
+  };
 }
 
 export async function runWeComProjectCommand(root, args) {

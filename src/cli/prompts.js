@@ -22,8 +22,6 @@ import {
 } from './agentMode.js';
 import { formatModelChoices, listAgentModels, resolveModelChoice } from './agentModels.js';
 import { detectProject } from './detect.js';
-import { inspectPlaywrightSetup, installPlaywrightDeps } from './e2eSetup.js';
-import { isE2eEnabled } from '../testing/e2e/config.js';
 import { normalizeEntryDir, resolveEntryScopeDecision } from '../static-analysis/entryScope.js';
 
 export async function collectInitOptions(detection, options, workspaceLayout = null) {
@@ -55,19 +53,13 @@ export async function collectInitOptions(detection, options, workspaceLayout = n
       mcpConfig: options.mcpConfig ?? options.agentModeConfig?.mcp?.config,
       mcpSettingSources: options.mcpSettingSources ?? options.agentModeConfig?.mcp?.settingSources
     });
-    const e2eConfig = resolveNonInteractiveE2eConfig(options, options.existingConfig?.e2e);
-    if (e2eConfig.enabled && options.installPlaywright) {
-      const root = options.root ?? process.cwd();
-      await ensurePlaywrightForPrompt(root, { yes: true, dryRun: options.dryRun });
-    }
     return {
       ...options,
       workspaceLayout: enrichedLayout ?? workspaceLayout,
       tapdConfig: options.tapdConfig ?? null,
       submitConfig,
       workflowModeConfig,
-      agentModeConfig,
-      e2eConfig
+      agentModeConfig
     };
   }
 
@@ -85,11 +77,6 @@ export async function collectInitOptions(detection, options, workspaceLayout = n
     const workflowModeConfig = await collectWorkflowModeConfigOptions(rl, options.existingConfig?.mode, options);
     const agentModeConfig = await collectAgentModeConfigOptions(rl, options.existingConfig?.agent, options);
     const tapdConfig = await collectTapdConfigOptions(rl, options.existingConfig?.tapd);
-    const e2eConfig = await collectE2eConfigOptions(rl, options.existingConfig?.e2e, {
-      root: options.root ?? process.cwd(),
-      dryRun: options.dryRun,
-      packageManager: detection.packageManager
-    });
 
     return {
       ...options,
@@ -102,8 +89,7 @@ export async function collectInitOptions(detection, options, workspaceLayout = n
       submitConfig,
       workflowModeConfig,
       agentModeConfig,
-      tapdConfig,
-      e2eConfig
+      tapdConfig
     };
   } finally {
     rl.close();
@@ -294,7 +280,7 @@ export async function prepareForceAnalyzeForCommand(options = {}, env = {}) {
     console.log('');
     console.log('Analyze: refresh architecture facts under analyze.output (default `.aafe/`).');
     console.log('Force overwrites existing facts and migrates leftover files from older layouts.');
-    console.log('Preserves `.aafe/e2e/` and `.aafe/runs/`.');
+    console.log('Preserves `.aafe/runs/` and external `.aafe.config.json`.');
     console.log('');
     const answer = await ask(rl, 'Force execute analyze? (Y/n): ', 'Y');
     return !isNegative(answer);
@@ -371,103 +357,6 @@ export async function prepareAnalyzeEntryScope(discovery, analyzeConfig = {}, cl
   } finally {
     rl.close();
   }
-}
-
-export async function prepareE2eConfigForCommand(options = {}, existingConfig = {}, { root = process.cwd() } = {}) {
-  if (options.e2eConfig) return options.e2eConfig;
-  const existing = existingConfig.e2e ?? {};
-  if (options.e2e === false) return { ...existing, enabled: false };
-  if (options.e2e === true) {
-    if (options.installPlaywright || options.yes) {
-      await ensurePlaywrightForPrompt(root, {
-        yes: options.installPlaywright === true || options.yes === true,
-        dryRun: options.dryRun
-      });
-    } else if (process.stdin.isTTY) {
-      const rl = createInterface({ input, output });
-      try {
-        const detection = await detectProject(root);
-        await maybeInstallPlaywright(rl, root, { packageManager: detection.packageManager, dryRun: options.dryRun });
-      } finally {
-        rl.close();
-      }
-    }
-    return { ...existing, enabled: true };
-  }
-
-  const shouldPrompt = options.promptE2e === true
-    || (!(options.yes || options.nonInteractive) && options.promptE2e !== false);
-  if (!shouldPrompt) {
-    return { ...existing, enabled: isE2eEnabled(existing) };
-  }
-
-  const rl = createInterface({ input, output });
-  try {
-    const detection = await detectProject(root);
-    return await collectE2eConfigOptions(rl, existing, {
-      root,
-      dryRun: options.dryRun,
-      packageManager: detection.packageManager
-    });
-  } finally {
-    rl.close();
-  }
-}
-
-export async function collectE2eConfigOptions(rl, existingE2e = null, {
-  root = process.cwd(),
-  dryRun = false,
-  packageManager = 'npm'
-} = {}) {
-  console.log('');
-  console.log('E2E: generate Playwright YAML cases (`aafe test --diff|--coverage|--pr`) and write reports to `.aafe/e2e/reports/`.');
-  console.log('Can also be enabled later with `aafe e2e enable`.');
-  console.log('');
-
-  if (existingE2e?.enabled === true) {
-    const reconfigureText = await ask(rl, 'E2E is already enabled. Reconfigure E2E settings? (y/N): ', 'N');
-    if (!isAffirmative(reconfigureText)) {
-      await maybeInstallPlaywright(rl, root, { packageManager, dryRun });
-      return { ...existingE2e, enabled: true };
-    }
-  } else {
-    const enableText = await ask(rl, 'Enable Playwright E2E (`aafe test`)? (Y/n): ', 'Y');
-    if (!isAffirmative(enableText)) return { ...existingE2e, enabled: false };
-  }
-
-  await maybeInstallPlaywright(rl, root, { packageManager, dryRun });
-  return { ...existingE2e, enabled: true };
-}
-
-function resolveNonInteractiveE2eConfig(options = {}, existingE2e = {}) {
-  if (options.e2e === false) return { ...existingE2e, enabled: false };
-  if (options.e2e === true) return { ...existingE2e, enabled: true };
-  return { ...existingE2e, enabled: isE2eEnabled(existingE2e) };
-}
-
-async function maybeInstallPlaywright(rl, root, { packageManager, dryRun }) {
-  const setup = await inspectPlaywrightSetup(root);
-  if (!setup.missing) {
-    console.log(`Playwright already available (${setup.resolved ?? setup.declared.join(', ')}).`);
-    return;
-  }
-  const installText = await ask(
-    rl,
-    'Playwright is not installed. Install playwright + @playwright/test and Chromium? (Y/n): ',
-    'Y'
-  );
-  if (/^n/i.test(installText.trim())) {
-    console.log('Skipped. Later: `aafe e2e install --yes` or `npm install -D playwright @playwright/test`.');
-    return;
-  }
-  await installPlaywrightDeps(root, { packageManager, dryRun, browsers: true });
-}
-
-async function ensurePlaywrightForPrompt(root, { yes, dryRun }) {
-  const setup = await inspectPlaywrightSetup(root);
-  if (!setup.missing || !yes) return setup;
-  const detection = await detectProject(root);
-  return installPlaywrightDeps(root, { packageManager: detection.packageManager, dryRun, browsers: true });
 }
 
 export async function collectWorkflowModeConfigOptions(rl, existingMode = null, options = {}) {
