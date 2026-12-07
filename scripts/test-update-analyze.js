@@ -26,7 +26,7 @@ import { parseUpdateOptions } from '../src/cli/update.js';
 import { resolveForceAnalyzeDecision } from '../src/cli/prompts.js';
 import { AnalysisStorage, PRESERVED_ANALYZE_OUTPUT_DIRS } from '../src/static-analysis/storage/persist.js';
 
-assert.deepEqual(PRESERVED_ANALYZE_OUTPUT_DIRS, ['e2e', 'runs', 'tasks']);
+assert.deepEqual(PRESERVED_ANALYZE_OUTPUT_DIRS, ['e2e', 'runs', 'tasks', 'refinements']);
 
 const parsedDefault = parseUpdateOptions([]);
 assert.equal(parsedDefault.analyze, undefined);

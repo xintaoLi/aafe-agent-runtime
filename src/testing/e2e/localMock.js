@@ -23,12 +23,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import os from 'node:os';
 import path from 'node:path';
 
-/** Reserved directory for generic local mock payloads. Update scene files here. */
+/** Reserved local-only scratch dir (gitignored; never committed to GitHub). */
 export const LOCAL_E2E_MOCK_DIR = '.aafe/e2e/mock';
-
-/** Legacy in-repo private docs path (deprecated; prefer e2e.localMock.dataRoot outside the repo). */
-export const LOCAL_E2E_DOCS_ROOT = path.join('.aafe', '.docs');
-export const LOCAL_E2E_ARCH_REL = path.join(LOCAL_E2E_DOCS_ROOT, 'architecture-chema');
 
 function expandHome(value) {
   const raw = String(value || '').trim();
@@ -68,22 +64,35 @@ function readE2eMockScript(root) {
   }
 }
 
+/**
+ * Load external standalone E2E repo & dataRoot mapping from `.aafe.config.json`.
+ * All E2E runtime, Mock logic, Mock business data, and Test Cases live in the external
+ * standalone E2E repository (e.g. bklog-e2e), NEVER inside GitHub product repositories.
+ */
 function loadLocalMockSettings(root) {
   const base = path.resolve(String(root || ''));
   const project = readJson(path.join(base, '.aafe', 'config.json')) || {};
   const local = readJson(path.join(base, '.aafe.config.json')) || {};
   const merged = deepMerge(project, local);
-  const localMock = merged?.e2e?.localMock || {};
+  const e2e = merged?.e2e || {};
+  const localMock = e2e.localMock || {};
+  const repoRootRaw = expandHome(e2e.repoRoot || '');
+  const repoRoot = repoRootRaw ? path.resolve(repoRootRaw) : null;
+  const configuredRunner = String(e2e.runnerCommand || '').trim();
+  const repoCliRunner =
+    !configuredRunner && repoRoot && existsSync(path.join(repoRoot, 'bin', 'cli.mjs'))
+      ? `node ${path.join(repoRoot, 'bin', 'cli.mjs')} mock`
+      : '';
   return {
-    dataRoot: localMock.dataRoot || null,
-    casesRel: localMock.casesRel || path.join('architecture-chema', 'cases'),
-    mockRel: localMock.mockRel || path.join('architecture-chema', 'mock'),
-    globalSmoke: localMock.globalSmoke || {
-      projectId: 'bk_log_web',
-      remoteDirectory: 'bk_log_web/GLOBAL_SMOKE',
-      localRel: 'GLOBAL_SMOKE'
-    },
-    fromLocalFile: Boolean(local?.e2e?.localMock?.dataRoot)
+    repoRoot,
+    externalRunner: configuredRunner || repoCliRunner || null,
+    dataRoot:
+      localMock.dataRoot ||
+      (repoRoot && existsSync(path.join(repoRoot, 'data')) ? path.join(repoRoot, 'data') : null),
+    casesRel: localMock.casesRel || 'cases',
+    mockRel: localMock.mockRel || 'mock',
+    globalSmoke: localMock.globalSmoke || null,
+    fromLocalFile: Boolean(local?.e2e?.localMock?.dataRoot || local?.e2e?.repoRoot || local?.e2e?.runnerCommand)
   };
 }
 
@@ -96,32 +105,33 @@ export function resolveLocalE2eDocsRoot(root, env = process.env) {
     const configured = expandHome(settings.dataRoot);
     return path.isAbsolute(configured) ? path.resolve(configured) : path.resolve(base, configured);
   }
-  return path.join(base, LOCAL_E2E_DOCS_ROOT);
+  return null;
 }
 
 export function localMockDocsStatus(root, env = process.env) {
   const base = path.resolve(String(root || ''));
   const settings = loadLocalMockSettings(base);
   const docsRoot = resolveLocalE2eDocsRoot(root, env);
-  const casesDir = path.join(docsRoot, settings.casesRel);
-  const mockDir = path.join(docsRoot, settings.mockRel);
-  const globalSmokeDir = path.join(docsRoot, settings.globalSmoke?.localRel || 'GLOBAL_SMOKE');
+  const casesDir = docsRoot ? path.join(docsRoot, settings.casesRel) : null;
+  const mockDir = docsRoot ? path.join(docsRoot, settings.mockRel) : null;
+  const globalSmokeDir =
+    docsRoot && settings.globalSmoke?.localRel ? path.join(docsRoot, settings.globalSmoke.localRel) : null;
   let caseCount = 0;
-  if (existsSync(casesDir)) {
+  if (casesDir && existsSync(casesDir)) {
     try {
       caseCount = readdirSync(casesDir).filter((name) => name.endsWith('.yaml') || name.endsWith('.yml')).length;
     } catch {
       caseCount = 0;
     }
   }
-  const envConfigured = Boolean(expandHome(process.env.BKLOG_E2E_DOCS_ROOT || process.env.AAFE_E2E_DOCS_ROOT || ''));
+  const envConfigured = Boolean(expandHome(env.BKLOG_E2E_DOCS_ROOT || env.AAFE_E2E_DOCS_ROOT || ''));
   const configured = Boolean(settings.dataRoot) || envConfigured;
-  const outsideProject = !(
-    docsRoot === base || `${docsRoot}${path.sep}`.startsWith(`${base}${path.sep}`)
-  );
+  const outsideProject = docsRoot
+    ? !(docsRoot === base || `${docsRoot}${path.sep}`.startsWith(`${base}${path.sep}`))
+    : false;
   return {
     docsRoot,
-    archRoot: path.dirname(casesDir),
+    archRoot: casesDir ? path.dirname(casesDir) : null,
     casesDir,
     mockDir,
     globalSmokeDir,
@@ -129,20 +139,19 @@ export function localMockDocsStatus(root, env = process.env) {
     configured,
     outsideProject,
     settings,
-    // Ready only when cases exist under an outside-repo dataRoot (or legacy empty until configured).
-    ready: caseCount > 0 && (!configured || outsideProject)
+    ready: Boolean(docsRoot) && caseCount > 0 && outsideProject
   };
 }
 
-function runnerNeedsPrivateDocs(script) {
+function runnerNeedsExternalDocs(script, externalRunner) {
+  if (externalRunner) return true;
   const normalized = String(script || '').replaceAll('\\', '/');
-  return /e2e-skills|\.aafe\/\.docs|architecture-chema|\.docs\//.test(normalized);
+  return /e2e-skills|bklog-e2e|\.aafe\/\.docs|architecture-chema|\.docs\//.test(normalized);
 }
 
 /**
- * A project verifies UI locally when it has mock scenes, or an `e2e:mock`
- * script that starts the app and intercepts APIs. Neither path needs analyze
- * output or a logged-in session.
+ * Discover external standalone E2E runner bound via `.aafe.config.json` (e.g. bklog-e2e).
+ * Product repositories (especially GitHub repos) must not contain E2E runners, mock payloads, or cases.
  */
 export function discoverLocalMockE2e(root) {
   const base = path.resolve(String(root || ''));
@@ -152,12 +161,15 @@ export function discoverLocalMockE2e(root) {
     ? readdirSync(scenesDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort()
     : [];
   const script = readE2eMockScript(base);
-  const runner = script.trim() ? 'npm run e2e:mock' : null;
   const docs = localMockDocsStatus(base);
-  const needsDocs = runnerNeedsPrivateDocs(script);
+  const externalRunner = docs.settings?.externalRunner || null;
+  const runner = externalRunner || (script.trim() ? 'npm run e2e:mock' : null);
+  const needsDocs = runnerNeedsExternalDocs(script, externalRunner);
   return {
     available: reserved || Boolean(runner),
     mockDir: LOCAL_E2E_MOCK_DIR,
+    repoRoot: docs.settings?.repoRoot || null,
+    externalRunner,
     docsRoot: docs.docsRoot,
     docsReady: docs.ready,
     docsCaseCount: docs.caseCount,
@@ -170,51 +182,11 @@ export function discoverLocalMockE2e(root) {
 }
 
 /**
- * Paths to copy into a task worktree for local mock.
- * Never copies private cases/mock/GLOBAL_SMOKE (configured outside the repo).
- * Copies packages/e2e-skills when the runner points there.
+ * Never copy E2E packages, mock payloads, or test cases into product worktrees.
+ * All E2E runtime and data live outside the product repo and are bound via `.aafe.config.json`.
  */
-export function localMockAssetPaths(root) {
-  const base = path.resolve(String(root || ''));
-  const script = readE2eMockScript(base);
-  const token = String(script).split(/\s+/).find((part) => part.includes('/') && !part.startsWith('-'));
-  if (!token) return [];
-  const normalized = token.replaceAll('\\', '/');
-
-  if (normalized.includes('packages/e2e-skills/') || normalized.includes('packages/e2e-skills')) {
-    const pkgRel = 'packages/e2e-skills';
-    if (!existsSync(path.join(base, pkgRel))) return [];
-    return [pkgRel];
-  }
-
-  if (
-    normalized.includes('.aafe/.docs/')
-    || normalized.includes('.aafe/docs/architecture-chema/')
-    || normalized.includes('.docs/architecture-chema/')
-  ) {
-    return [];
-  }
-
-  const abs = path.resolve(base, token);
-  const relative = path.relative(base, abs);
-  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return [];
-  const parent = path.dirname(path.dirname(abs));
-  const copyAbs = existsSync(path.join(parent, 'mock')) || existsSync(path.join(parent, 'scenes'))
-    ? parent
-    : path.dirname(abs);
-  const copyRel = path.relative(base, copyAbs);
-  if (!copyRel || copyRel.startsWith('..') || path.isAbsolute(copyRel)) return [];
-  const copyNorm = copyRel.replaceAll('\\', '/');
-  if (
-    copyNorm === '.aafe/.docs'
-    || copyNorm.startsWith('.aafe/.docs/')
-    || copyNorm === '.docs'
-    || copyNorm.startsWith('.docs/')
-    || copyNorm.includes('architecture-chema')
-  ) {
-    return [];
-  }
-  return [copyRel];
+export function localMockAssetPaths(_root) {
+  return [];
 }
 
 export function ensureLocalMockLayout(root) {
@@ -228,8 +200,8 @@ export function ensureLocalMockLayout(root) {
 }
 
 /**
- * Inspect or run the project's local mock UI tests.
- * Missing private docs / in-repo dataRoot → not-run.
+ * Inspect or delegate local mock UI test execution to the external standalone E2E runner.
+ * Missing external dataRoot or in-repo dataRoot → not-run.
  */
 export function runLocalMockCommand(root, { run = false, write = false } = {}) {
   if (write) ensureLocalMockLayout(root);
@@ -244,29 +216,40 @@ export function runLocalMockCommand(root, { run = false, write = false } = {}) {
     return { status: 'skipped', reason: 'local-mock-runner-missing', verdict: 'not-run', ...found };
   }
   if (found.needsDocs && !found.docsReady) {
-    const inRepoConfigured = found.docsOutsideProject === false && found.docsCaseCount > 0;
+    const inRepoConfigured = found.docsRoot && found.docsOutsideProject === false && found.docsCaseCount > 0;
     return {
       status: 'skipped',
       reason: inRepoConfigured ? 'local-mock-docs-in-repo' : 'local-mock-docs-missing',
       verdict: 'not-run',
       hint: inRepoConfigured
-        ? 'Move e2e.localMock.dataRoot outside the project via .aafe.config.json; sync GLOBAL_SMOKE with get_repository_directory + npm run e2e:sync-smoke.'
-        : `Configure .aafe.config.json → e2e.localMock.dataRoot, sync GLOBAL_SMOKE, and ensure cases/mock exist under ${found.docsRoot}.`,
+        ? 'E2E dataRoot must be outside the product repository. Run standalone `bklog-e2e init` to bind external dataRoot in .aafe.config.json.'
+        : 'Install standalone bklog-e2e skills and run `bklog-e2e init` in the target project to bind e2e.repoRoot and external dataRoot in .aafe.config.json.',
       ...found
     };
   }
   const docsAbs = resolveLocalE2eDocsRoot(root);
-  const result = spawnSync('npm', ['run', 'e2e:mock'], {
-    cwd: path.resolve(root),
-    env: {
-      ...process.env,
-      AAFE_E2E_MOCK_DIR: path.join(path.resolve(root), LOCAL_E2E_MOCK_DIR),
-      AAFE_E2E_DOCS_ROOT: docsAbs,
-      BKLOG_E2E_DOCS_ROOT: docsAbs
-    },
-    encoding: 'utf8',
-    stdio: 'inherit'
-  });
+  const projectAbs = path.resolve(root);
+  const sharedEnv = {
+    ...process.env,
+    BKLOG_E2E_PROJECT_ROOT: projectAbs,
+    AAFE_PROJECT_ROOT: projectAbs,
+    AAFE_E2E_MOCK_DIR: path.join(projectAbs, LOCAL_E2E_MOCK_DIR),
+    ...(docsAbs ? { AAFE_E2E_DOCS_ROOT: docsAbs, BKLOG_E2E_DOCS_ROOT: docsAbs } : {})
+  };
+  const result = found.externalRunner
+    ? spawnSync(found.externalRunner, {
+        cwd: projectAbs,
+        shell: true,
+        env: sharedEnv,
+        encoding: 'utf8',
+        stdio: 'inherit'
+      })
+    : spawnSync('npm', ['run', 'e2e:mock'], {
+        cwd: projectAbs,
+        env: sharedEnv,
+        encoding: 'utf8',
+        stdio: 'inherit'
+      });
   const ok = result.status === 0;
   return {
     status: ok ? 'passed' : 'failed',

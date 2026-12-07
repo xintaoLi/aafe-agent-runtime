@@ -23,6 +23,10 @@ import {
   fileLicenseRuleSection
 } from './fileLicenseRules.js';
 import {
+  e2eExternalDataProjectRuleMdc,
+  e2eExternalDataRuleSection
+} from './e2eExternalDataRules.js';
+import {
   workflowModeProjectRuleMdc
 } from './workflowModeRules.js';
 import { RETAIN_IN_INSTALL_DIR } from './workspace.js';
@@ -63,6 +67,11 @@ export async function writeLayeredEditorAdapters({
     await writeIfAllowed(
       path.join(options.installRoot, '.aafe/runtime/rules/workflow-mode.mdc'),
       workflowModeProjectRuleMdc({ agentPrefix: ctx.agentPrefix }),
+      { ...options, force: false }
+    );
+    await writeIfAllowed(
+      path.join(options.installRoot, '.aafe/runtime/rules/e2e-external-data.mdc'),
+      e2eExternalDataProjectRuleMdc({ agentPrefix: ctx.agentPrefix }),
       { ...options, force: false }
     );
   }
@@ -239,6 +248,7 @@ function buildGenericEditorRules(name, ctx) {
     taskCompletionImpactRuleSection(ctx).trimEnd(),
     tapdSubmitRuleSection(ctx).trimEnd(),
     fileLicenseRuleSection(ctx).trimEnd(),
+    e2eExternalDataRuleSection(ctx).trimEnd(),
     '## AAFE Skill Router',
     '',
     `For module \`${ctx.moduleRelativePath}\`, read \`${ctx.agentPrefix}/skill-index.md\` first, then \`${ctx.agentPrefix}/project.md\` if present, then only matching \`${ctx.agentPrefix}/project-skills/<domain>/SKILL.md\` on demand.`,

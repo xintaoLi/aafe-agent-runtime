@@ -66,7 +66,8 @@ try {
     workspace: { cwd: '/repo/packages/web', repository: null },
     context: { bridge: { request: { parameters: { executionProfile: 'weekly-e2e' } } } }
   }, { mode: 'local' }, '/aafe', { cwd: '/worktrees/task-1' });
-  assert.match(weeklyMockInstructions, /impact-e2e-cases\/SKILL\.md/);
+  assert.match(weeklyMockInstructions, /bklog-e2e Skill/);
+  assert.match(weeklyMockInstructions, /Never write or commit E2E code/);
   assert.match(weeklyMockInstructions, /do not call Get Token MCP/);
   assert.equal(buildE2ePromptSection({
     workspace: { cwd: '/repo/packages/web', repository: null },

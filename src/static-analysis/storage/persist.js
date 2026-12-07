@@ -73,9 +73,10 @@ const LEGACY_MODULE_FILES = [
 
 /**
  * Directories under analyze.output that `--force` must not wipe.
- * E2E reports/auth and planner run history live beside analysis facts.
+ * E2E reports/auth, planner run history, and incrementally refined business
+ * boundaries live beside analysis facts.
  */
-export const PRESERVED_ANALYZE_OUTPUT_DIRS = ['e2e', 'runs', 'tasks'];
+export const PRESERVED_ANALYZE_OUTPUT_DIRS = ['e2e', 'runs', 'tasks', 'refinements'];
 
 export class AnalysisStorage {
   plan(context) {
@@ -166,7 +167,11 @@ export class AnalysisStorage {
       project: {
         name: context.project.name,
         root: '.',
-        version: context.project.version
+        version: context.project.version,
+        entryScope: repository.entryScope ?? 'single',
+        primaryEntry: repository.primaryEntry ?? '.',
+        selectedEntries: repository.selectedEntries ?? ['.'],
+        discoveredEntries: repository.discoveredEntries ?? ['.']
       },
       analysis: {
         version: '0.3.0',
@@ -201,6 +206,10 @@ export class AnalysisStorage {
     files[`${output}/index.json`] = JSON.stringify({
       project: context.project.name,
       formats: gate.list,
+      entryScope: repository.entryScope ?? 'single',
+      primaryEntry: repository.primaryEntry ?? '.',
+      selectedEntries: repository.selectedEntries ?? ['.'],
+      discoveredEntries: repository.discoveredEntries ?? ['.'],
       stats: context.runtime.stats,
       entrypoints: (repository.entrypoints ?? []).map((entry) => entry.path),
       buildTool: repository.buildTool,
@@ -227,6 +236,10 @@ export class AnalysisStorage {
 
     if (gate.wantsJson()) {
       files[`${K}/repository/json/files.json`] = JSON.stringify({
+        entryScope: repository.entryScope ?? 'single',
+        primaryEntry: repository.primaryEntry ?? '.',
+        selectedEntries: repository.selectedEntries ?? ['.'],
+        discoveredEntries: repository.discoveredEntries ?? ['.'],
         files: repository.files ?? [],
         entrypoints: repository.entrypoints ?? [],
         buildTool: repository.buildTool,
@@ -271,6 +284,7 @@ export class AnalysisStorage {
             components: 'json/components.json',
             features: 'json/features.json',
             dataflow: 'json/dataflow.json',
+            ...(bundle.businessBoundary ? { businessBoundary: 'json/business-boundary.json' } : {}),
             mmd: gate.wantsMmd() ? {
               routes: 'mmd/routes.mmd',
               architecture: 'mmd/architecture.mmd',
@@ -308,6 +322,9 @@ export class AnalysisStorage {
           module: bundle.name,
           dataflow: bundle.dataflow
         }, null, 2) + '\n';
+        if (bundle.businessBoundary) {
+          files[`${jsonDir}/business-boundary.json`] = JSON.stringify(bundle.businessBoundary, null, 2) + '\n';
+        }
       }
     }
 

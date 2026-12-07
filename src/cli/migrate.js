@@ -66,6 +66,7 @@ export const MIGRATIONS = [
     async detect({ root }) {
       const changes = [];
       for (const [from, to] of LEGACY_LAYOUT) {
+        if (from === '.aafe.config.json' && await isExternalE2eOverlayConfig(root)) continue;
         if (await pathExists(path.join(root, from))) {
           changes.push({ action: 'relocate', from, to, detail: '合并到单一 .aafe 目录；冲突内容保留副本并登记，不静默覆盖' });
         }
@@ -723,6 +724,20 @@ async function walkUitestLeftovers(dir, root, acc = []) {
 
 async function pathExists(target) {
   return (await statOrNull(target)) !== null;
+}
+
+/**
+ * `.aafe.config.json` is reused as the gitignored per-machine binding file for
+ * external standalone E2E repos (containing `e2e.localMock.dataRoot` or `e2e.repoRoot`).
+ * When `.aafe/config.json` already exists, never relocate/delete that binding file.
+ */
+async function isExternalE2eOverlayConfig(root) {
+  if (!(await pathExists(path.join(root, CONFIG_FILE)))) return false;
+  const overlay = await readJson(path.join(root, '.aafe.config.json'));
+  if (!overlay || typeof overlay !== 'object') return false;
+  const e2e = overlay.e2e;
+  if (!e2e || typeof e2e !== 'object') return false;
+  return Boolean(e2e.repoRoot || e2e.localMock?.dataRoot || e2e.runnerCommand);
 }
 
 async function readText(file) {

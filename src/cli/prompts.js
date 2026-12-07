@@ -24,6 +24,7 @@ import { formatModelChoices, listAgentModels, resolveModelChoice } from './agent
 import { detectProject } from './detect.js';
 import { inspectPlaywrightSetup, installPlaywrightDeps } from './e2eSetup.js';
 import { isE2eEnabled } from '../testing/e2e/config.js';
+import { normalizeEntryDir, resolveEntryScopeDecision } from '../static-analysis/entryScope.js';
 
 export async function collectInitOptions(detection, options, workspaceLayout = null) {
   if (options.yes || options.nonInteractive) {
@@ -297,6 +298,76 @@ export async function prepareForceAnalyzeForCommand(options = {}, env = {}) {
     console.log('');
     const answer = await ask(rl, 'Force execute analyze? (Y/n): ', 'Y');
     return !isNegative(answer);
+  } finally {
+    rl.close();
+  }
+}
+
+/**
+ * Interactive prompt when multiple project directories are detected during `aafe analyze`.
+ * Default choice is [1] primary startup entry only.
+ */
+export async function prepareAnalyzeEntryScope(discovery, analyzeConfig = {}, cliOptions = {}, env = {}) {
+  const decision = resolveEntryScopeDecision(discovery, analyzeConfig, cliOptions, env);
+  if (!decision.shouldPrompt) {
+    return { ...decision, prompted: false };
+  }
+
+  const candidates = discovery?.candidates ?? [];
+  const allDirs = decision.discoveredEntries;
+  const primary = decision.primaryEntry;
+
+  const rl = createInterface({ input, output });
+  try {
+    console.log('');
+    console.log(`检测到多个项目目录 (${allDirs.length} 个)，当前识别的主启动入口为: ${primary} (${discovery?.primaryReason || 'auto'})`);
+    for (const item of candidates) {
+      const tag = item.dir === primary ? ' [主入口]' : '';
+      const meta = [item.frameworkHint, item.buildTool].filter((v) => v && v !== 'unknown' && v !== 'generic').join('/');
+      console.log(`  - ${item.dir}${tag}${meta ? ` (${meta})` : ''}`);
+    }
+    console.log('');
+    console.log(`  1) 仅分析当前启动的主入口: ${primary} (默认)`);
+    console.log(`  2) 分析全部目录: ${allDirs.join(', ')}`);
+    console.log('  3) 自定义指定目录（逗号分隔）');
+    console.log('');
+
+    const choice = (await ask(rl, '请选择分析范围 [1/2/3] (默认 1): ', '1')).trim().toLowerCase();
+    if (choice === '2' || choice === 'all' || choice === 'a') {
+      return {
+        ...decision,
+        scope: 'all',
+        selectedEntries: allDirs,
+        shouldPrompt: false,
+        prompted: true,
+        reason: 'prompt-all-entries'
+      };
+    }
+    if (choice === '3' || choice === 'custom' || choice === 'c') {
+      const raw = await ask(rl, `请输入要分析的目录（逗号分隔，默认 ${primary}）: `, primary);
+      const customDirs = raw
+        .split(/[,\s]+/)
+        .map((item) => normalizeEntryDir(item))
+        .filter(Boolean);
+      const selected = customDirs.length ? [...new Set(customDirs)] : [primary];
+      return {
+        ...decision,
+        scope: selected.length === 1 && selected[0] === primary ? 'primary' : 'custom',
+        selectedEntries: selected,
+        shouldPrompt: false,
+        prompted: true,
+        reason: 'prompt-custom-entries'
+      };
+    }
+
+    return {
+      ...decision,
+      scope: 'primary',
+      selectedEntries: [primary],
+      shouldPrompt: false,
+      prompted: true,
+      reason: 'prompt-primary-entry'
+    };
   } finally {
     rl.close();
   }

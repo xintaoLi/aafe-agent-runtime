@@ -37,45 +37,58 @@ export class RepositoryAnalyzer {
     const started = Date.now();
     const root = context.config.root;
     const exclude = new Set(context.config.exclude ?? []);
+    const entryRoots = Array.isArray(context.config.entryRoots) && context.config.entryRoots.length > 0
+      ? context.config.entryRoots
+      : ['.'];
     const files = [];
     const configs = [];
     const diagnostics = [];
 
     const fileBudget = { remaining: context.config.maxFiles ?? 6000 };
-    await walk(root, root, exclude, fileBudget, async (rel, abs, st) => {
-      const ext = path.extname(rel).toLowerCase();
-      const base = path.basename(rel);
-      const language = detectLanguage(ext);
-      const kind = detectKind(rel, base, ext);
-      const content = kind === 'source' || kind === 'config' || kind === 'test'
-        ? await safeRead(abs)
-        : '';
-      const hash = content
-        ? createHash('sha1').update(content).digest('hex').slice(0, 16)
-        : `size:${st.size}`;
-      const file = {
-        id: `file:${rel}`,
-        path: rel,
-        language,
-        size: st.size,
-        hash,
-        kind
-      };
-      files.push(file);
-      context.cache.fileHashes.set(rel, hash);
-      if (kind === 'config') {
-        configs.push({
-          id: `config:${rel}`,
-          path: rel,
-          name: base
-        });
-      }
-    });
+    const scanRoots = entryRoots.includes('.')
+      ? [root]
+      : entryRoots.map((rel) => path.join(root, rel));
 
-    const entriesDiscovery = await discoverProjectEntries(root, { maxEntries: 40 });
-    const packages = await collectPackages(root);
+    for (const scanRoot of scanRoots) {
+      await walk(root, scanRoot, exclude, fileBudget, async (rel, abs, st) => {
+        const ext = path.extname(rel).toLowerCase();
+        const base = path.basename(rel);
+        const language = detectLanguage(ext);
+        const kind = detectKind(rel, base, ext);
+        const content = kind === 'source' || kind === 'config' || kind === 'test'
+          ? await safeRead(abs)
+          : '';
+        const hash = content
+          ? createHash('sha1').update(content).digest('hex').slice(0, 16)
+          : `size:${st.size}`;
+        const file = {
+          id: `file:${rel}`,
+          path: rel,
+          language,
+          size: st.size,
+          hash,
+          kind
+        };
+        files.push(file);
+        context.cache.fileHashes.set(rel, hash);
+        if (kind === 'config') {
+          configs.push({
+            id: `config:${rel}`,
+            path: rel,
+            name: base
+          });
+        }
+      });
+    }
+
+    const entriesDiscovery = await discoverProjectEntries(root, { maxEntries: 40, entryRoots });
+    const packages = await collectPackages(root, entryRoots);
     const data = {
       root,
+      entryScope: context.config.entryScope ?? (entryRoots.includes('.') ? 'single' : entryRoots.length > 1 ? 'all' : 'primary'),
+      primaryEntry: context.config.primaryEntry ?? entryRoots[0] ?? '.',
+      selectedEntries: entryRoots,
+      discoveredEntries: context.config.discoveredEntries ?? entryRoots,
       files,
       packages,
       configs,
@@ -152,17 +165,24 @@ function detectKind(rel, base, ext) {
   return 'unknown';
 }
 
-async function collectPackages(root) {
+async function collectPackages(root, entryRoots = ['.']) {
   const packages = [];
-  const pkgPath = path.join(root, 'package.json');
-  if (await exists(pkgPath)) {
+  const seen = new Set();
+  const targets = ['.', ...entryRoots.filter((item) => item && item !== '.')];
+  for (const relRoot of targets) {
+    if (seen.has(relRoot)) continue;
+    seen.add(relRoot);
+    const pkgRel = relRoot === '.' ? 'package.json' : path.posix.join(relRoot, 'package.json');
+    const pkgPath = path.join(root, pkgRel);
+    if (!(await exists(pkgPath))) continue;
     try {
       const pkg = JSON.parse(await readFile(pkgPath, 'utf8'));
       packages.push({
-        id: 'package:root',
-        name: pkg.name ?? path.basename(root),
+        id: relRoot === '.' ? 'package:root' : `package:${relRoot}`,
+        name: pkg.name ?? path.basename(relRoot === '.' ? root : relRoot),
         version: pkg.version ?? null,
-        path: 'package.json',
+        path: pkgRel,
+        root: relRoot,
         private: Boolean(pkg.private)
       });
     } catch {

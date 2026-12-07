@@ -47,9 +47,10 @@ export class GraphAnalyzer {
     const symbols = [];
     const evidence = [];
     const moduleNodes = new Set();
+    const entryRoots = repository.selectedEntries ?? context.config.entryRoots ?? ['.'];
     // One resolver for the whole pass: the alias table is read once and the
     // per-specifier results are memoized across every file that imports them.
-    const resolver = context.resolver ?? await new ModuleResolver(root).load();
+    const resolver = context.resolver ?? await new ModuleResolver(root, { entryRoots }).load();
     context.resolver = resolver;
     const cache = context.incremental ?? null;
 
@@ -156,6 +157,7 @@ export class GraphAnalyzer {
     const routeGraph = await resolveRoutesFromEntries(root, repository.entryDiscovery ?? { entries: [], frameworkHint: repository.frameworkHint }, {
       maxDepth: context.config.maxDepth,
       maxAstFiles: context.config.maxAstFiles,
+      entryRoots,
       resolver
     });
 

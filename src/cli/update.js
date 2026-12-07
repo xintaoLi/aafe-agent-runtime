@@ -8,6 +8,7 @@ import { doctorProject } from './doctor.js';
 import { syncKnowledgeArtifacts } from './knowledge.js';
 import { runMigrations } from './migrate.js';
 import { executeAnalyze } from './analyze.js';
+import { runMergeUpgrade } from './mergeUpgrade.js';
 import { prepareWorkspaceLayoutForCommand, prepareTapdConfigForCommand, prepareSubmitConfigForCommand, prepareWorkflowModeConfigForCommand, prepareAgentModeConfigForCommand, prepareE2eConfigForCommand, prepareForceAnalyzeForCommand } from './prompts.js';
 import { resolveWorkspaceLayout } from './workspace.js';
 
@@ -53,6 +54,9 @@ async function updateCurrentProjectFromInstalledRuntime(options) {
       dryRun: true,
       mode: 'project-runtime',
       migration: await runMigrations(process.cwd(), { dryRun: true }),
+      mergeUpgrade: options.mergeUpgrade === false
+        ? { status: 'skipped', reason: 'disabled-by-flag', changedCount: 0, actions: [] }
+        : await runMergeUpgrade(process.cwd(), { phase: 'all', dryRun: true }),
       package: options.packageName,
       currentVersion: options.currentVersion,
       command: 'aafe update',
@@ -120,18 +124,32 @@ async function updateCurrentProjectFromInstalledRuntime(options) {
     ...detection,
     editors: resolveEditors(options, configured, detection)
   };
-  const { migration } = await bootstrapProject(installRoot, effectiveDetection, {
+  const { migration, globalGuide } = await bootstrapProject(installRoot, effectiveDetection, {
     ...updateOptions,
     workspaceLayout,
     tapdConfig,
     submitConfig,
     workflowModeConfig,
     agentModeConfig,
-    e2eConfig
+    e2eConfig,
+    globalGuide: options.globalGuide
   });
+  const preMergeUpgrade = options.mergeUpgrade === false
+    ? null
+    : await runMergeUpgrade(installRoot, { phase: 'pre-analyze', dryRun: false });
   const analyze = forceAnalyze
-    ? await executeAnalyze(installRoot, ['--force'])
+    ? await executeAnalyze(installRoot, [
+      '--force',
+      ...(options.yes ? ['--yes'] : []),
+      ...(options.globalGuide === false ? ['--no-global-guide'] : [])
+    ])
     : { ran: false, force: false };
+  const postMergeUpgrade = options.mergeUpgrade === false
+    ? null
+    : await runMergeUpgrade(installRoot, { phase: 'post-analyze', dryRun: false });
+  const mergeUpgrade = options.mergeUpgrade === false
+    ? { status: 'skipped', reason: 'disabled-by-flag', changedCount: 0, actions: [], warnings: [] }
+    : combineMergeUpgradeReports(preMergeUpgrade, postMergeUpgrade);
   const knowledge = options.knowledge === false ? null : await syncKnowledgeArtifacts(installRoot, {
     architectureDocs: options.architectureDocs,
     knowledgeDocs: options.knowledgeDocs
@@ -146,6 +164,8 @@ async function updateCurrentProjectFromInstalledRuntime(options) {
     currentVersion: options.currentVersion,
     preserved: ['.aafe/runtime/project.md', '.aafe/runtime/project-skills/**', '.aafe/runtime/rules/**', '.aafe/memory/**'],
     migration,
+    mergeUpgrade,
+    globalGuide,
     analyze: forceAnalyze
       ? {
         ran: true,
@@ -270,9 +290,28 @@ export function parseUpdateOptions(args) {
     if (arg === '--install-playwright') options.installPlaywright = true;
     if (arg === '--analyze' || arg === '--force-analyze') options.analyze = true;
     if (arg === '--no-analyze') options.analyze = false;
+    if (arg === '--no-global-guide') options.globalGuide = false;
+    if (arg === '--no-merge-upgrade') options.mergeUpgrade = false;
+    if (arg === '--merge-upgrade') options.mergeUpgrade = true;
   }
 
   return options;
+}
+
+function combineMergeUpgradeReports(pre, post) {
+  const actions = [...(pre?.actions ?? []), ...(post?.actions ?? [])];
+  const warnings = [...(pre?.warnings ?? []), ...(post?.warnings ?? [])];
+  return {
+    status: 'pass',
+    activeStack: post?.activeStack ?? pre?.activeStack ?? null,
+    backupDir: pre?.backupDir ?? post?.backupDir ?? null,
+    changedCount: actions.length,
+    actions,
+    warnings,
+    summary: actions.length === 0
+      ? '当前项目 AAFE 知识与配置已与最新技术栈和主入口对齐，无需合并升级。'
+      : `已完成 ${actions.length} 项合并升级调整。`
+  };
 }
 
 function summarizeAnalyzePersist(persist) {

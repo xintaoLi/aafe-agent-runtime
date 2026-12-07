@@ -1,5 +1,5 @@
 import { bootstrapProject } from './bootstrap.js';
-import { runAnalyzeCommand } from './analyze.js';
+import { runAnalyzeCommand, runAnalyzeRefineCommand } from './analyze.js';
 import { runDDDCommand } from './ddd.js';
 import { detectProject } from './detect.js';
 import { doctorProject } from './doctor.js';
@@ -30,6 +30,8 @@ import {
 import { runRepoPrCommand } from './repoSubmit.js';
 import { runTaskCommand } from './tasks.js';
 import { runSDDCommand } from './sdd.js';
+import { runGlobalGuideCommand } from './globalEditorGuide.js';
+import { runUpgradeCommand } from './mergeUpgrade.js';
 
 export async function runCli(argv) {
   const command = argv[2] ?? 'help';
@@ -87,6 +89,21 @@ export async function runCli(argv) {
 
   if (command === 'analyze' || command === 'analyse') {
     await runAnalyzeCommand(process.cwd(), argv.slice(3));
+    return;
+  }
+
+  if (command === 'refine') {
+    await runAnalyzeRefineCommand(process.cwd(), argv.slice(3));
+    return;
+  }
+
+  if (command === 'global-guide' || command === 'guide') {
+    await runGlobalGuideCommand(process.cwd(), argv.slice(3));
+    return;
+  }
+
+  if (command === 'upgrade' || command === 'merge-upgrade') {
+    await runUpgradeCommand(process.cwd(), argv.slice(3));
     return;
   }
 
@@ -306,6 +323,9 @@ function parseOptions(args) {
     if (arg === '--e2e') options.e2e = true;
     if (arg === '--no-e2e') options.e2e = false;
     if (arg === '--install-playwright') options.installPlaywright = true;
+    if (arg === '--no-global-guide') options.globalGuide = false;
+    if (arg.startsWith('--cursor-home=')) options.cursorHome = arg.slice('--cursor-home='.length).trim();
+    if (arg.startsWith('--codex-home=')) options.codexHome = arg.slice('--codex-home='.length).trim();
   }
   return options;
 }
@@ -323,6 +343,9 @@ Commands:
   doctor    Validate installed runtime files
   sync      Refresh generated runtime files
   analyze   Generate architecture locator, .aafe/docs AST analysis and on-demand skills
+  refine    Incrementally refine module business boundaries & external E2E assets
+  global-guide  Sync/check/remove project entry & SKILL guide in global ~/.cursor & ~/.codex configs
+  upgrade   Merge-upgrade legacy AAFE summaries (docs/memory/project-skills/config/refinements) to active stack (also runs in aafe update)
   memory    Manage project self-growing memory
   license   Local fast BlueKing license check/ensure/mark (no AI; do not Read memory file)
   knowledge  Initialize or update project Knowledge views in .aafe/docs

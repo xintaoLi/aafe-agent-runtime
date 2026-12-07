@@ -56,13 +56,15 @@ export class ModuleResolver {
    * @param {string} root
    * @param {object} [options]
    * @param {(file: string) => Promise<boolean>} [options.exists] Injected for tests.
+   * @param {string[]} [options.entryRoots] Sub-project entry directories whose tsconfig/bundler configs should also be loaded.
    */
-  constructor(root, { exists = defaultExists } = {}) {
+  constructor(root, { exists = defaultExists, entryRoots = ['.'] } = {}) {
     this.root = root;
     this.exists = exists;
-    /** @type {{prefix:string, target:string, wildcard:boolean}[]} */
+    this.entryRoots = [...new Set((entryRoots?.length ? entryRoots : ['.']).map((item) => normalizeRelative(item || '.') || '.'))];
+    /** @type {{prefix:string, target:string, wildcard:boolean, boundary:boolean, scope:string}[]} */
     this.aliases = [];
-    /** @type {string[]} */
+    /** @type {{scope:string, dir:string}[]} */
     this.baseUrls = [];
     /** @type {string[]} */
     this.sources = [];
@@ -71,44 +73,55 @@ export class ModuleResolver {
   }
 
   /**
-   * Reads the project's alias configuration. Safe to call repeatedly.
+   * Reads the project's alias configuration across root and scoped entryRoots. Safe to call repeatedly.
    */
   async load() {
     if (this.loaded) return this;
     this.loaded = true;
 
-    for (const file of TS_CONFIG_FILES) {
-      const config = await this.#readJsonc(path.join(this.root, file));
-      if (!config) continue;
-      this.sources.push(file);
-      const options = config.compilerOptions ?? {};
-      const base = typeof options.baseUrl === 'string' ? options.baseUrl : null;
-      // `paths` are resolved against baseUrl, which itself is relative to the
-      // config file. Without baseUrl, TypeScript resolves paths against the
-      // config's own directory.
-      const baseDir = base ? path.posix.join('.', toPosix(base)) : '.';
-      if (base) this.baseUrls.push(normalizeRelative(baseDir));
-
-      for (const [pattern, targets] of Object.entries(options.paths ?? {})) {
-        const target = Array.isArray(targets) ? targets[0] : targets;
-        if (typeof target !== 'string') continue;
-        this.#addAlias(pattern, path.posix.join(baseDir, toPosix(target)));
-      }
-    }
-
-    for (const file of BUNDLER_CONFIG_FILES) {
-      const source = await this.#readText(path.join(this.root, file));
-      if (!source) continue;
-      const found = extractBundlerAliases(source);
-      if (found.length === 0) continue;
-      this.sources.push(file);
-      for (const { prefix, target } of found) this.#addAlias(prefix, target);
+    const scopes = [...new Set([...this.entryRoots, '.'])];
+    for (const scope of scopes) {
+      await this.#loadScope(scope);
     }
 
     // Longest prefix first, so `@/components/*` wins over `@/*`.
     this.aliases.sort((a, b) => b.prefix.length - a.prefix.length);
-    this.baseUrls = [...new Set(this.baseUrls)];
     return this;
+  }
+
+  async #loadScope(scope) {
+    const scopeAbs = scope === '.' ? this.root : path.join(this.root, scope);
+    const joinScope = (rel) => {
+      const normalized = normalizeRelative(rel);
+      if (scope === '.') return normalized;
+      if (!normalized || normalized === '.') return scope;
+      return normalizeRelative(path.posix.join(scope, normalized));
+    };
+
+    for (const file of TS_CONFIG_FILES) {
+      const config = await this.#readJsonc(path.join(scopeAbs, file));
+      if (!config) continue;
+      this.sources.push(scope === '.' ? file : path.posix.join(scope, file));
+      const options = config.compilerOptions ?? {};
+      const base = typeof options.baseUrl === 'string' ? options.baseUrl : null;
+      const baseDir = base ? path.posix.join('.', toPosix(base)) : '.';
+      if (base) this.baseUrls.push({ scope, dir: joinScope(baseDir) });
+
+      for (const [pattern, targets] of Object.entries(options.paths ?? {})) {
+        const target = Array.isArray(targets) ? targets[0] : targets;
+        if (typeof target !== 'string') continue;
+        this.#addAlias(pattern, joinScope(path.posix.join(baseDir, toPosix(target))), scope);
+      }
+    }
+
+    for (const file of BUNDLER_CONFIG_FILES) {
+      const source = await this.#readText(path.join(scopeAbs, file));
+      if (!source) continue;
+      const found = extractBundlerAliases(source);
+      if (found.length === 0) continue;
+      this.sources.push(scope === '.' ? file : path.posix.join(scope, file));
+      for (const { prefix, target } of found) this.#addAlias(prefix, joinScope(target), scope);
+    }
   }
 
   /**
@@ -141,19 +154,37 @@ export class ModuleResolver {
 
   async #resolveUncached(fromFile, specifier) {
     const candidates = [];
+    const fromPosix = toPosix(fromFile);
+    const matchingScope = this.#scopeForFile(fromPosix);
 
     if (specifier.startsWith('.')) {
-      candidates.push(path.posix.join(path.posix.dirname(toPosix(fromFile)), specifier));
+      candidates.push(path.posix.join(path.posix.dirname(fromPosix), specifier));
     } else if (specifier.startsWith('/')) {
-      candidates.push(specifier.replace(/^\/+/, ''));
+      const stripped = specifier.replace(/^\/+/, '');
+      if (matchingScope && matchingScope !== '.') {
+        candidates.push(path.posix.join(matchingScope, stripped));
+        candidates.push(path.posix.join(matchingScope, 'src', stripped));
+      }
+      candidates.push(stripped);
     } else {
-      for (const alias of this.aliases) {
+      // Prefer aliases belonging to the same sub-project scope as `fromFile`, then root aliases
+      const orderedAliases = matchingScope
+        ? [
+          ...this.aliases.filter((alias) => alias.scope === matchingScope),
+          ...this.aliases.filter((alias) => alias.scope !== matchingScope && alias.scope === '.')
+        ]
+        : this.aliases;
+      for (const alias of orderedAliases) {
         const applied = applyAlias(alias, specifier);
         if (applied) candidates.push(applied);
       }
-      // A bare specifier can also be a baseUrl-relative import (`components/x`),
-      // which TypeScript allows and bundlers commonly mirror.
-      for (const base of this.baseUrls) candidates.push(path.posix.join(base, specifier));
+      const orderedBaseUrls = matchingScope
+        ? [
+          ...this.baseUrls.filter((base) => base.scope === matchingScope),
+          ...this.baseUrls.filter((base) => base.scope !== matchingScope && base.scope === '.')
+        ]
+        : this.baseUrls;
+      for (const base of orderedBaseUrls) candidates.push(path.posix.join(base.dir, specifier));
     }
 
     for (const candidate of candidates) {
@@ -161,6 +192,17 @@ export class ModuleResolver {
       if (hit) return hit;
     }
     return null;
+  }
+
+  #scopeForFile(fromPosix) {
+    let best = null;
+    for (const scope of this.entryRoots) {
+      if (scope === '.') continue;
+      if (fromPosix === scope || fromPosix.startsWith(`${scope}/`)) {
+        if (!best || scope.length > best.length) best = scope;
+      }
+    }
+    return best;
   }
 
   async #firstExisting(relative) {
@@ -182,13 +224,14 @@ export class ModuleResolver {
    * boundary, so `@babel/core` must not be rewritten to `src/babel/core`. The
    * trailing slash is what carries that distinction, so it is preserved.
    */
-  #addAlias(pattern, target) {
+  #addAlias(pattern, target, scope = '.') {
     const prefix = pattern.replace(/\*$/, '');
     if (!prefix) return;
     this.aliases.push({
       prefix,
       target: normalizeRelative(target.replace(/\*$/, '')),
-      boundary: prefix.endsWith('/')
+      boundary: prefix.endsWith('/'),
+      scope
     });
   }
 

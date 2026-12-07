@@ -34,10 +34,15 @@ export async function resolveRoutesFromEntries(root, entryDiscovery, options = {
   const maxDepth = options.maxDepth ?? 40;
   const maxFiles = options.maxAstFiles ?? 400;
   const framework = entryDiscovery.frameworkHint;
+  const entryRoots = Array.isArray(options.entryRoots) && options.entryRoots.length > 0
+    ? options.entryRoots
+    : Array.isArray(entryDiscovery.entryRoots) && entryDiscovery.entryRoots.length > 0
+      ? entryDiscovery.entryRoots
+      : ['.'];
   // Aliased imports (`@/views/Foo`) are the normal way a frontend project
   // wires its routes; following only relative paths would stop the BFS at the
   // first alias and report most of the app as unreachable.
-  const resolver = options.resolver ?? await new ModuleResolver(root).load();
+  const resolver = options.resolver ?? await new ModuleResolver(root, { entryRoots }).load();
   const graph = {
     nodes: {},
     edges: [],
@@ -51,7 +56,7 @@ export async function resolveRoutesFromEntries(root, entryDiscovery, options = {
   // a large application's general import graph. In sizeable Vue apps the
   // max-files budget can otherwise be exhausted before src/router/** is
   // reached, leaving only incidental strings that look like routes.
-  const routeEntries = await collectRouteEntryFiles(root);
+  const routeEntries = await collectRouteEntryFiles(root, entryRoots);
   for (const file of routeEntries) queue.push({ file, depth: 0, from: null });
   for (const entry of entryDiscovery.entries ?? []) {
     if (!entry.exists && entry.kind === 'candidate') continue;
@@ -125,21 +130,25 @@ export async function resolveRoutesFromEntries(root, entryDiscovery, options = {
   stitchImportedChildren(graph);
   await emitJoinedRoutes(graph, resolver);
 
-  const fileRoutes = await collectFileBasedRoutes(root, framework);
+  const fileRoutes = await collectFileBasedRoutes(root, framework, entryRoots);
   for (const route of fileRoutes) graph.routes.push(route);
 
   graph.routes = uniqueBy(graph.routes, (item) => `${item.path}|${item.file}|${item.component ?? ''}`);
   return graph;
 }
 
-async function collectRouteEntryFiles(root) {
+async function collectRouteEntryFiles(root, entryRoots = ['.']) {
   const files = [];
-  for (const base of ['src/router', 'src/routes', 'router', 'routes']) {
-    const absolute = path.join(root, base);
-    if (!(await isDirectory(absolute))) continue;
-    for (const file of await walkFiles(absolute, 200)) {
-      if (!/\.(?:[cm]?[jt]sx?|vue)$/.test(file)) continue;
-      files.push(normalize(path.relative(root, file)));
+  const routeSubDirs = ['src/router', 'src/app/router', 'src/routes', 'src/app/routes', 'router', 'routes'];
+  for (const entryRoot of entryRoots) {
+    for (const sub of routeSubDirs) {
+      const base = entryRoot === '.' ? sub : path.posix.join(entryRoot, sub);
+      const absolute = path.join(root, base);
+      if (!(await isDirectory(absolute))) continue;
+      for (const file of await walkFiles(absolute, 200)) {
+        if (!/\.(?:[cm]?[jt]sx?|vue)$/.test(file)) continue;
+        files.push(normalize(path.relative(root, file)));
+      }
     }
   }
   return unique(files);
@@ -211,16 +220,22 @@ async function emitJoinedRoutes(graph, resolver) {
   }
 }
 
-async function collectFileBasedRoutes(root, framework) {
+async function collectFileBasedRoutes(root, framework, entryRoots = ['.']) {
   const routes = [];
   // Only frameworks with an actual file-system routing convention may infer
   // URLs from files. Vue/React projects normally declare routes explicitly;
   // treating src/views/** as pages turns component paths into bogus URLs.
-  const bases = framework === 'next'
+  const subBases = framework === 'next'
     ? ['app', 'pages', 'src/pages']
     : framework === 'nuxt'
       ? ['pages']
       : [];
+  const bases = [];
+  for (const entryRoot of entryRoots) {
+    for (const sub of subBases) {
+      bases.push(entryRoot === '.' ? sub : path.posix.join(entryRoot, sub));
+    }
+  }
   if (bases.length > 0) {
     for (const base of bases) {
       const abs = path.join(root, base);

@@ -37,7 +37,8 @@ export class ArchitectureAnalyzer {
     }
 
     const routeGraph = context.graph?.routeGraph ?? { routes: [], visited: [], nodes: {}, edges: [] };
-    let modules = partitionModules(routeGraph, { maxModules: 80 });
+    const entryRoots = context.repository?.selectedEntries ?? context.config.entryRoots ?? ['.'];
+    let modules = partitionModules(routeGraph, { maxModules: 80, entryRoots });
     // Monorepo / missing entrypoints often yield an empty route graph. Fall back to
     // directory modules from scanned source files so impact can still map diffs.
     if (modules.length === 0) {
@@ -46,7 +47,7 @@ export class ArchitectureAnalyzer {
         .map((file) => file.path);
       modules = partitionModules(
         { routes: [], visited: sourceFiles, nodes: routeGraph.nodes ?? {}, edges: routeGraph.edges ?? [] },
-        { maxModules: 80 }
+        { maxModules: 80, entryRoots }
       );
     }
     const moduleModels = modules.map((mod) => ({

@@ -18,6 +18,11 @@ import {
   fileLicenseRuleMdc
 } from './fileLicenseRules.js';
 import {
+  E2E_EXTERNAL_DATA_RULE_FILE,
+  e2eExternalDataProjectRuleMdc,
+  e2eExternalDataRuleMdc
+} from './e2eExternalDataRules.js';
+import {
   workflowModePointerRuleMdc,
   workflowModeProjectRuleMdc
 } from './workflowModeRules.js';
@@ -95,6 +100,11 @@ export async function writeLayeredCursorAdapters({
       workflowModeProjectRuleMdc({ agentPrefix: ctx.agentPrefix }),
       { ...options, force: false }
     );
+    await writeIfAllowed(
+      path.join(options.installRoot, '.aafe/runtime/rules/e2e-external-data.mdc'),
+      e2eExternalDataProjectRuleMdc({ agentPrefix: ctx.agentPrefix }),
+      { ...options, force: false }
+    );
   }
 
   await writeIfAllowed(path.join(paths.rulesDir, 'aafe-skill-router.mdc'), cursorSkillRouterRules(ctx), options);
@@ -104,6 +114,7 @@ export async function writeLayeredCursorAdapters({
   await writeIfAllowed(path.join(paths.rulesDir, 'aafe-tapd-submit-backfill.mdc'), tapdSubmitRuleMdc(ctx), options);
   await writeIfAllowed(path.join(paths.rulesDir, 'aafe-workflow-mode.mdc'), workflowModePointerRuleMdc(ctx), options);
   await writeIfAllowed(path.join(paths.rulesDir, 'aafe-new-file-license.mdc'), fileLicenseRuleMdc(ctx), options);
+  await writeIfAllowed(path.join(paths.rulesDir, E2E_EXTERNAL_DATA_RULE_FILE), e2eExternalDataRuleMdc(ctx), options);
   await writeIfAllowed(path.join(paths.rulesDir, 'aafe-sdd-gate.mdc'), sddPointerRuleMdc({ agentPrefix: ctx.agentPrefix }), options);
   await writeIfAllowed(path.join(paths.rulesDir, 'aafe-test-from-pr.mdc'), aafeTestFromPrPointerRuleMdc(ctx), options);
   await writeIfAllowed(path.join(paths.skillsDir, 'aafe-runtime', 'SKILL.md'), nativeEditorSkill('Cursor', ctx), options);

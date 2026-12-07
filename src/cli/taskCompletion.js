@@ -5,6 +5,7 @@ import { loadMemoryConfig } from '../memory/config.js';
 
 export async function runTaskCompletion(root, options = {}) {
   const steps = [
+    ['boundary-refine', 'analyze', ['refine', '--diff', '--quiet']],
     ['knowledge-update', 'knowledge', ['update']],
     ['knowledge-web', 'knowledge-web', []],
     ['runtime-update', 'update', []],

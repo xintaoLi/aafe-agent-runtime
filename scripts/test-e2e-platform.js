@@ -93,7 +93,8 @@ await writeFile(path.join(missingMock, 'packages/e2e-skills/bin/cli.mjs'), 'expo
 await writeFile(path.join(missingMock, 'package.json'), JSON.stringify({
   scripts: { 'e2e:mock': 'node packages/e2e-skills/bin/cli.mjs mock' }
 }));
-assert.deepEqual(localMockAssetPaths(missingMock), ['packages/e2e-skills']);
+// Standalone E2E packages live outside product repos and are never auto-copied into worktrees.
+assert.deepEqual(localMockAssetPaths(missingMock), []);
 await rm(missingMock, { recursive: true, force: true });
 
 assert.equal(sanitizeBaseUrl('http://localhost:8080'), null);

@@ -25,10 +25,12 @@ import { looksLikeComponentFile } from '../routes/normalize.js';
  */
 export function partitionModules(routeGraph, options = {}) {
   const maxModules = options.maxModules ?? 60;
+  const entryRoots = Array.isArray(options.entryRoots) ? options.entryRoots : [];
+  const multiRoot = entryRoots.filter((item) => item && item !== '.').length > 1;
   const modules = new Map();
 
   for (const route of routeGraph.routes ?? []) {
-    const moduleId = moduleIdFromRoute(route);
+    const moduleId = moduleIdFromRoute(route, entryRoots, multiRoot);
     const mod = ensureModule(modules, moduleId, {
       kind: 'route',
       title: route.path || moduleId,
@@ -46,7 +48,7 @@ export function partitionModules(routeGraph, options = {}) {
   }
 
   for (const file of routeGraph.visited ?? []) {
-    const moduleId = moduleIdFromFile(file);
+    const moduleId = moduleIdFromFile(file, entryRoots, multiRoot);
     const mod = ensureModule(modules, moduleId, {
       kind: 'directory',
       title: moduleId,
@@ -58,8 +60,8 @@ export function partitionModules(routeGraph, options = {}) {
 
   // Attach dependency edges between modules
   for (const edge of routeGraph.edges ?? []) {
-    const fromId = moduleIdFromFile(edge.from);
-    const toId = moduleIdFromFile(edge.to);
+    const fromId = moduleIdFromFile(edge.from, entryRoots, multiRoot);
+    const toId = moduleIdFromFile(edge.to, entryRoots, multiRoot);
     if (fromId === toId) continue;
     const from = modules.get(fromId);
     if (from) from.dependsOn.add(toId);
@@ -108,7 +110,7 @@ function ensureModule(map, id, defaults) {
   return map.get(id);
 }
 
-function moduleIdFromRoute(route) {
+function moduleIdFromRoute(route, entryRoots = [], multiRoot = false) {
   const pathPart = String(route.path || '')
     .replace(/^\//, '')
     .split('/')
@@ -116,19 +118,43 @@ function moduleIdFromRoute(route) {
   if (pathPart && pathPart !== ':' && !pathPart.startsWith(':')) {
     return slug(`route-${pathPart}`);
   }
-  if (route.file) return moduleIdFromFile(route.file);
+  if (route.file) return moduleIdFromFile(route.file, entryRoots, multiRoot);
   return 'route-root';
 }
 
-function moduleIdFromFile(file) {
-  const parts = String(file).split('/');
-  const index = parts.findIndex((part) => ['src', 'packages', 'modules', 'apps', 'app', 'pages', 'views'].includes(part));
+function moduleIdFromFile(file, entryRoots = [], multiRoot = false) {
+  const normalized = String(file).replace(/\\/g, '/');
+  let matchedRoot = null;
+  for (const root of entryRoots) {
+    if (!root || root === '.') continue;
+    if (normalized.startsWith(`${root}/`)) {
+      if (!matchedRoot || root.length > matchedRoot.length) matchedRoot = root;
+    }
+  }
+
+  const localPath = matchedRoot ? normalized.slice(matchedRoot.length + 1) : normalized;
+  const parts = localPath.split('/');
+  const prefix = multiRoot && matchedRoot ? `${matchedRoot.split('/').pop()}-` : '';
+
+  // Prefer `src/` when present inside a scoped package so `packages/web-v3/src/features/retrieval/...`
+  // partitions into `features-retrieval` instead of collapsing everything into `packages-web-v3-src`.
+  const srcIndex = parts.indexOf('src');
+  if (srcIndex >= 0) {
+    const afterSrc = parts.slice(srcIndex + 1, Math.min(parts.length - 1, srcIndex + 3));
+    if (matchedRoot && afterSrc.length > 0) {
+      return slug(`${prefix}${afterSrc.join('-')}`);
+    }
+    const slice = parts.slice(srcIndex, Math.min(parts.length - 1, srcIndex + 3));
+    if (slice.length) return slug(`${prefix}${slice.join('-')}`);
+  }
+
+  const index = parts.findIndex((part) => ['packages', 'modules', 'apps', 'app', 'pages', 'views'].includes(part));
   if (index >= 0) {
     const slice = parts.slice(index, Math.min(parts.length - 1, index + 3));
-    if (slice.length) return slug(slice.join('-'));
+    if (slice.length) return slug(`${prefix}${slice.join('-')}`);
   }
-  if (parts.length >= 2) return slug(parts.slice(0, 2).join('-'));
-  return slug(parts[0] || 'root');
+  if (parts.length >= 2) return slug(`${prefix}${parts.slice(0, 2).join('-')}`);
+  return slug(`${prefix}${parts[0] || 'root'}`);
 }
 
 function slug(value) {

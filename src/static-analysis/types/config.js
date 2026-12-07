@@ -58,11 +58,25 @@ export function resolveAnalyzeConfig(root, projectConfig = {}, cliOptions = {}) 
   );
 
   const formats = resolveAnalyzeFormats(analyze.formats, cliOptions.formats);
+  const configuredEntries = Array.isArray(cliOptions.entries) && cliOptions.entries.length > 0
+    ? cliOptions.entries
+    : Array.isArray(analyze.entries)
+      ? analyze.entries
+      : [];
 
   return {
     root,
     output,
     formats,
+    entryScope: cliOptions.entryScope ?? (cliOptions.allEntries ? 'all' : analyze.entryScope ?? null),
+    primaryEntry: cliOptions.primaryEntry ?? analyze.primaryEntry ?? null,
+    entries: configuredEntries,
+    entryRoots: Array.isArray(cliOptions.entryRoots) && cliOptions.entryRoots.length > 0
+      ? cliOptions.entryRoots
+      : configuredEntries.length > 0
+        ? configuredEntries
+        : ['.'],
+    discoveredEntries: cliOptions.discoveredEntries ?? null,
     include: analyze.include ?? ['**/*'],
     exclude: analyze.exclude ?? DEFAULT_EXCLUDE,
     languages: analyze.languages ?? ['js', 'ts', 'jsx', 'tsx', 'vue'],

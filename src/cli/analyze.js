@@ -23,18 +23,65 @@ import path from 'node:path';
 import { resolveAnalyzeConfig } from '../static-analysis/types/config.js';
 import { createAnalyzeContext } from '../static-analysis/types/context.js';
 import { AnalyzeOrchestrator } from '../static-analysis/orchestrator.js';
+import { discoverProjectTargets, resolveEntryScopeDecision } from '../static-analysis/entryScope.js';
+import {
+  inspectBusinessBoundaryGaps,
+  refineBusinessBoundaries
+} from '../static-analysis/refinement/refineEngine.js';
+import { prepareAnalyzeEntryScope } from './prompts.js';
 import {
   renderArchitectureOnDemandSkill,
   renderDataflowOnDemandSkill
 } from '../static-analysis/renderSkills.js';
 import { resolveMemoryConfig } from '../memory/config.js';
+import { syncGlobalEditorGuides } from './globalEditorGuide.js';
 
 /**
  * CLI shell for the static Analyze Pipeline.
  * Facts are persisted under configurable `analyze.output` (default `.aafe`).
  */
 export async function runAnalyzeCommand(root, args = []) {
+  const subcommand = args[0];
+  if (subcommand === 'refine' || subcommand === 'enrich') {
+    return runAnalyzeRefineCommand(root, args.slice(1));
+  }
+  if (subcommand === 'gaps' || subcommand === 'audit') {
+    return runAnalyzeGapsCommand(root, args.slice(1));
+  }
   const payload = await executeAnalyze(root, args);
+  console.log(JSON.stringify(payload, null, 2));
+  return payload;
+}
+
+/**
+ * CLI entry for `aafe analyze refine` / `aafe refine`:
+ * Incrementally self-refine module business boundaries after initial analyze,
+ * and optionally enrich E2E cases & synthetic mocks in the external E2E repo.
+ */
+export async function runAnalyzeRefineCommand(root, args = []) {
+  const projectConfig = await readProjectConfig(root);
+  const options = parseRefineCliOptions(args, projectConfig);
+  const payload = await refineBusinessBoundaries(root, options);
+
+  if (!options.json && !options.quiet && payload.e2eStatus?.status === 'blocked' && payload.e2eStatus.prompt) {
+    console.error(`\n[aafe analyze refine] ${payload.e2eStatus.prompt}\n`);
+  }
+  if (payload.status === 'fail') process.exitCode = 1;
+  console.log(JSON.stringify(payload, null, 2));
+  return payload;
+}
+
+/**
+ * CLI entry for `aafe analyze gaps`:
+ * Inspect module business boundary completeness & missing routes/APIs/flows/E2E coverage.
+ */
+export async function runAnalyzeGapsCommand(root, args = []) {
+  const projectConfig = await readProjectConfig(root);
+  const options = parseRefineCliOptions(args, projectConfig);
+  const payload = await inspectBusinessBoundaryGaps(root, {
+    output: options.output,
+    module: options.module
+  });
   console.log(JSON.stringify(payload, null, 2));
   return payload;
 }
@@ -46,11 +93,41 @@ export async function runAnalyzeCommand(root, args = []) {
 export async function executeAnalyze(root, args = []) {
   const cliOptions = parseAnalyzeCliOptions(args);
   const projectConfig = await readProjectConfig(root);
-  const config = resolveAnalyzeConfig(root, projectConfig, cliOptions);
+  const targetDiscovery = await discoverProjectTargets(root);
+  const entryDecision = await prepareAnalyzeEntryScope(
+    targetDiscovery,
+    projectConfig.analyze ?? {},
+    cliOptions
+  );
+
+  const shouldPersistEntryChoice = !cliOptions.dryRun
+    && cliOptions.write !== false
+    && targetDiscovery.isMultiEntry
+    && (
+      entryDecision.prompted
+      || Boolean(cliOptions.allEntries || cliOptions.entryScope || (cliOptions.entries?.length > 0))
+    );
+  if (shouldPersistEntryChoice) {
+    await persistEntryScopeToConfig(root, entryDecision);
+  }
+
+  const config = resolveAnalyzeConfig(root, projectConfig, {
+    ...cliOptions,
+    entryScope: entryDecision.scope,
+    primaryEntry: entryDecision.primaryEntry,
+    entries: entryDecision.selectedEntries,
+    entryRoots: entryDecision.selectedEntries,
+    discoveredEntries: entryDecision.discoveredEntries
+  });
   const packageInfo = await readPackageInfo(root);
 
   if (!cliOptions.json && !config.quiet) {
     console.error('AAFE Analyze\n');
+    if (targetDiscovery.isMultiEntry) {
+      console.error(`Entry scope               ${entryDecision.scope} (${entryDecision.selectedEntries.join(', ')})`);
+      console.error(`Primary entry             ${entryDecision.primaryEntry} (${targetDiscovery.primaryReason})`);
+      console.error(`Detected entries          ${entryDecision.discoveredEntries.join(', ')}\n`);
+    }
   }
 
   const context = createAnalyzeContext({
@@ -77,8 +154,14 @@ export async function executeAnalyze(root, args = []) {
 
   const resultContext = await orchestrator.run(context);
 
+  let globalGuide = null;
   if (config.write !== false && !config.dryRun) {
     await writeAgentSkillPointers(root, resultContext);
+    globalGuide = await syncGlobalEditorGuides(root, {
+      skipGlobalGuide: cliOptions.globalGuide === false,
+      cursorHome: cliOptions.cursorHome,
+      codexHome: cliOptions.codexHome
+    });
   }
 
   const report = toCompatReport(resultContext, packageInfo);
@@ -94,6 +177,10 @@ export async function executeAnalyze(root, args = []) {
     summary: report.summary,
     output: config.output,
     formats: config.formats,
+    entryScope: entryDecision.scope,
+    primaryEntry: entryDecision.primaryEntry,
+    selectedEntries: entryDecision.selectedEntries,
+    discoveredEntries: entryDecision.discoveredEntries,
     counts: report.counts,
     phases: phaseRows,
     llm: {
@@ -103,6 +190,7 @@ export async function executeAnalyze(root, args = []) {
     persist: resultContext.persistResult,
     cache: resultContext.cacheSummary ?? null,
     searchIndex: resultContext.searchIndex ?? null,
+    globalGuide,
     outputs: report.outputs
   };
 }
@@ -113,8 +201,20 @@ export async function executeAnalyze(root, args = []) {
  */
 export async function analyzeProjectArchitecture(root, options = {}) {
   const projectConfig = await readProjectConfig(root);
+  const targetDiscovery = await discoverProjectTargets(root);
+  const entryDecision = resolveEntryScopeDecision(
+    targetDiscovery,
+    projectConfig.analyze ?? {},
+    options,
+    { isTTY: false }
+  );
   const config = resolveAnalyzeConfig(root, projectConfig, {
     ...options,
+    entryScope: entryDecision.scope,
+    primaryEntry: entryDecision.primaryEntry,
+    entries: entryDecision.selectedEntries,
+    entryRoots: entryDecision.selectedEntries,
+    discoveredEntries: entryDecision.discoveredEntries,
     write: options.write ?? false,
     quiet: true,
     dryRun: options.dryRun ?? true
@@ -224,6 +324,13 @@ Then one module:
 
 Global knowledge (on demand only): \`${output}/knowledge/\`
 
+## Entry Scope
+
+- Scope: \`${context.repository?.entryScope ?? 'single'}\`
+- Primary entry: \`${context.repository?.primaryEntry ?? '.'}\`
+- Analyzed directories: ${(context.repository?.selectedEntries ?? ['.']).map((dir) => `\`${dir}\``).join(', ')}
+- Discovered directories: ${(context.repository?.discoveredEntries ?? ['.']).map((dir) => `\`${dir}\``).join(', ')}
+
 ## Entries
 
 ${(context.repository?.entrypoints ?? []).map((entry) => `- \`${entry.path}\` (${entry.source})`).join('\n') || '- none'}
@@ -240,10 +347,19 @@ ${(context.moduleAnalysis?.bundles ?? modules).slice(0, 40).map((mod) => {
 ## Context rules
 
 1. Read outer entry files first (\`manifest\` / \`index\`).
-2. Load only one matched \`modules/<id>/index.json\` then its \`json/\` slice.
+2. Load only one matched \`modules/<id>/index.json\` then its \`json/\` slice (including \`json/business-boundary.json\` when present).
 3. Prefer JSON/JSONL for Agent; open \`mmd/\` only for humans.
 4. Never eagerly read \`knowledge/graph/jsonl/\`.
 5. Re-run \`aafe analyze\` after major structure changes.
+
+## Continuous Boundary Self-Refinement & External E2E Enrichment
+
+Initial static \`aafe analyze\` may miss dynamic routes, business invariants, or deep service boundaries. During daily feature/bugfix tasks:
+- Inspect incomplete modules: \`aafe analyze gaps [--module=<id>]\`
+- Auto-refine touched modules from git diff: \`aafe analyze refine --diff\`
+- Refine a specific module with domain facts: \`aafe analyze refine --module=<id> --domain="..." --summary="..." --route="/..." --api="POST /..." --invariant="..."\`
+- Also enrich external E2E cases & synthetic mocks: append \`--with-e2e\` (writes **only** to the external E2E directory configured via \`.aafe.config.json\` / \`AAFE_E2E_DOCS_ROOT\`; if unconfigured or inside the repo, refuses to write and prompts).
+- Refinements persist under \`${output}/refinements/\` and survive future \`aafe analyze --force\` runs.
 `;
 
   const archSkill = renderArchitectureOnDemandSkill({
@@ -316,14 +432,27 @@ function parseAnalyzeCliOptions(args) {
     skipExisting: args.includes('--skip-existing'),
     quiet: args.includes('--quiet'),
     json: args.includes('--json'),
-    llm: args.includes('--llm')
+    llm: args.includes('--llm'),
+    yes: args.includes('--yes') || args.includes('-y'),
+    nonInteractive: args.includes('--non-interactive'),
+    allEntries: args.includes('--all-entries'),
+    globalGuide: args.includes('--no-global-guide') ? false : true,
+    entries: []
   };
   for (const arg of args) {
     if (arg.startsWith('--output=')) options.output = arg.slice('--output='.length);
+    if (arg.startsWith('--cursor-home=')) options.cursorHome = arg.slice('--cursor-home='.length).trim();
+    if (arg.startsWith('--codex-home=')) options.codexHome = arg.slice('--codex-home='.length).trim();
     if (arg.startsWith('--docs-out=')) options.docsOut = arg.slice('--docs-out='.length);
     if (arg.startsWith('--max-depth=')) options.maxDepth = Number.parseInt(arg.slice('--max-depth='.length), 10);
     if (arg.startsWith('--max-files=')) options.maxFiles = Number.parseInt(arg.slice('--max-files='.length), 10);
+    if (arg.startsWith('--max-ast-files=')) options.maxAstFiles = Number.parseInt(arg.slice('--max-ast-files='.length), 10);
     if (arg.startsWith('--architecture-docs=')) options.architectureDocs = arg.slice('--architecture-docs='.length);
+    if (arg.startsWith('--entry-scope=')) options.entryScope = arg.slice('--entry-scope='.length).trim();
+    if (arg.startsWith('--entry=')) {
+      const list = arg.slice('--entry='.length).split(/[,+\s]+/).filter(Boolean);
+      options.entries.push(...list);
+    }
     if (arg.startsWith('--formats=')) {
       options.formats = arg.slice('--formats='.length).split(/[,+\s]+/).filter(Boolean);
     }
@@ -333,6 +462,78 @@ function parseAnalyzeCliOptions(args) {
   }
   if (options.llm) {
     options._llmRequested = true;
+  }
+  return options;
+}
+
+async function persistEntryScopeToConfig(root, entryDecision) {
+  const configPath = path.join(root, '.aafe/config.json');
+  try {
+    const existing = JSON.parse(await readFile(configPath, 'utf8'));
+    const next = {
+      ...existing,
+      analyze: {
+        ...(existing.analyze ?? {}),
+        entryScope: entryDecision.scope,
+        primaryEntry: entryDecision.primaryEntry,
+        entries: entryDecision.selectedEntries
+      }
+    };
+    await writeFile(configPath, `${JSON.stringify(next, null, 2)}\n`);
+  } catch {
+    // Project has not been initialized with `.aafe/config.json`; skip config persistence.
+  }
+}
+
+function parseRefineCliOptions(args, projectConfig = {}) {
+  const defaultOutput = projectConfig.analyze?.output ?? projectConfig.analyze?.docsOut ?? '.aafe/analyze';
+  const options = {
+    output: defaultOutput,
+    diff: args.includes('--diff'),
+    auto: args.includes('--auto'),
+    all: args.includes('--all'),
+    withE2e: args.includes('--with-e2e') || args.includes('--e2e'),
+    dryRun: args.includes('--dry-run'),
+    quiet: args.includes('--quiet'),
+    json: args.includes('--json'),
+    module: null,
+    base: null,
+    limit: undefined,
+    patchFile: null,
+    businessDomain: undefined,
+    summary: undefined,
+    files: [],
+    routes: [],
+    apis: [],
+    states: [],
+    permissions: [],
+    invariants: [],
+    userFlows: []
+  };
+
+  for (const arg of args) {
+    if (arg.startsWith('--output=')) options.output = arg.slice('--output='.length);
+    else if (arg.startsWith('--module=')) options.module = arg.slice('--module='.length).trim();
+    else if (arg.startsWith('--base=')) options.base = arg.slice('--base='.length).trim();
+    else if (arg.startsWith('--limit=')) options.limit = Number.parseInt(arg.slice('--limit='.length), 10);
+    else if (arg.startsWith('--patch=')) options.patchFile = arg.slice('--patch='.length).trim();
+    else if (arg.startsWith('--domain=')) options.businessDomain = arg.slice('--domain='.length).trim();
+    else if (arg.startsWith('--summary=')) options.summary = arg.slice('--summary='.length).trim();
+    else if (arg.startsWith('--files=')) {
+      options.files.push(...arg.slice('--files='.length).split(',').map((s) => s.trim()).filter(Boolean));
+    } else if (arg.startsWith('--route=')) {
+      options.routes.push(arg.slice('--route='.length).trim());
+    } else if (arg.startsWith('--api=')) {
+      options.apis.push(arg.slice('--api='.length).trim());
+    } else if (arg.startsWith('--state=')) {
+      options.states.push(arg.slice('--state='.length).trim());
+    } else if (arg.startsWith('--permission=')) {
+      options.permissions.push(arg.slice('--permission='.length).trim());
+    } else if (arg.startsWith('--invariant=')) {
+      options.invariants.push(arg.slice('--invariant='.length).trim());
+    } else if (arg.startsWith('--flow=')) {
+      options.userFlows.push(arg.slice('--flow='.length).trim());
+    }
   }
   return options;
 }
@@ -351,6 +552,7 @@ async function findArchitectureSources(root, configured = '.aafe/docs') {
     for (const entry of entries) {
       const full = path.join(current, entry.name);
       if (entry.isDirectory()) {
+        if (entry.name === 'aafe-generated' || entry.name === 'knowledge-web') continue;
         await walk(full);
         continue;
       }

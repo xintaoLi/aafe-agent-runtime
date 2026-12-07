@@ -34,8 +34,25 @@ export { PATTERN_DOMAINS, PATTERN_INDEX, PATTERN_BY_ID, RULE_BY_ID } from './pat
 export { detectProject } from './cli/detect.js';
 export { bootstrapProject } from './cli/bootstrap.js';
 export { defaultSDDConfig, resolveSDDConfig } from './cli/sddConfig.js';
-export { analyzeProjectArchitecture } from './cli/analyze.js';
+export { analyzeProjectArchitecture, runAnalyzeRefineCommand, runAnalyzeGapsCommand } from './cli/analyze.js';
 export { discoverProjectEntries } from './static-analysis/entryDiscover.js';
+export { discoverProjectTargets, resolveEntryScopeDecision } from './static-analysis/entryScope.js';
+export { BusinessBoundaryStore, applyRefinementToBundle } from './static-analysis/refinement/BusinessBoundaryStore.js';
+export { inspectBusinessBoundaryGaps, refineBusinessBoundaries } from './static-analysis/refinement/refineEngine.js';
+export { guardExternalE2eTarget, enrichExternalE2eAssets } from './static-analysis/refinement/e2eAssetEnricher.js';
+export {
+  detectGlobalEditorConfigs,
+  collectProjectGuideContext,
+  syncGlobalEditorGuides,
+  removeGlobalEditorGuides,
+  runGlobalGuideCommand
+} from './cli/globalEditorGuide.js';
+export {
+  inspectActiveStackProfile,
+  runMergeUpgrade,
+  runUpgradeCommand,
+  mapLegacyModuleToActive
+} from './cli/mergeUpgrade.js';
 export { AnalyzeOrchestrator } from './static-analysis/orchestrator.js';
 export { resolveAnalyzeConfig, defaultAnalyzeConfigBlock } from './static-analysis/types/config.js';
 export { collectDiffFacts } from './static-analysis/git/DiffFacts.js';

@@ -29,6 +29,11 @@ import {
   fileLicenseProjectRuleMdc,
   fileLicenseRuleMdc
 } from './fileLicenseRules.js';
+import {
+  E2E_EXTERNAL_DATA_RULE_FILE,
+  e2eExternalDataProjectRuleMdc,
+  e2eExternalDataRuleMdc
+} from './e2eExternalDataRules.js';
 import { dddPointerRuleMdc, dddRuntimeFiles } from './dddRuntimeFiles.js';
 import { patternPointerRuleMdc, patternRuntimeFiles } from './patternRuntimeFiles.js';
 import { sddPointerRuleMdc, sddRuntimeFiles } from './sddRuntimeFiles.js';
@@ -54,6 +59,7 @@ import {
 } from './workflowModeRules.js';
 import { AGENTS_CONFIG_FILE, defaultAgentsConfig } from '../agent-platform/config/agentsConfig.js';
 import { initializeE2eDev } from './e2eDevSetup.js';
+import { syncGlobalEditorGuides } from './globalEditorGuide.js';
 
 export async function bootstrapProject(root, detection, options = {}) {
   const beforeWrite = await runMigrations(root);
@@ -68,7 +74,16 @@ export async function bootstrapProject(root, detection, options = {}) {
   const afterWrite = await runMigrations(root);
   await writeEditorAdapters(root, detection, options, plan);
   await writePackageManifest(root, options, plan);
-  return { migration: mergeMigrationReports(beforeWrite, afterWrite) };
+  const globalGuide = await syncGlobalEditorGuides(root, {
+    dryRun: Boolean(options.dryRun),
+    skipGlobalGuide: options.globalGuide === false,
+    cursorHome: options.cursorHome,
+    codexHome: options.codexHome,
+    homeDir: options.homeDir,
+    label: options.globalGuideLabel,
+    slug: options.globalGuideSlug
+  });
+  return { migration: mergeMigrationReports(beforeWrite, afterWrite), globalGuide };
 }
 
 function mergeMigrationReports(...reports) {
@@ -114,6 +129,11 @@ async function writeRuntime(root, detection, options, plan) {
     await writeIfAllowed(
       path.join(root, '.aafe/runtime/rules/workflow-mode.mdc'),
       workflowModeProjectRuleMdc(),
+      { ...options, force: false }
+    );
+    await writeIfAllowed(
+      path.join(root, '.aafe/runtime/rules/e2e-external-data.mdc'),
+      e2eExternalDataProjectRuleMdc(),
       { ...options, force: false }
     );
   }
@@ -317,6 +337,10 @@ async function writeConfig(root, _detection, options, plan) {
     config.taskCompletion = existingConfig.taskCompletion;
   }
 
+  if (existingConfig.upgrade) {
+    config.upgrade = existingConfig.upgrade;
+  }
+
   if (options.workspaceLayout?.layeredEditors) {
     const layout = options.workspaceLayout;
     const layeredEditorIds = getLayeredEditors(plan.editors);
@@ -414,6 +438,7 @@ async function writeFlatCursorAdapters(root, options) {
   await writeIfAllowed(path.join(root, '.cursor/rules/aafe-tapd-submit-backfill.mdc'), tapdSubmitRuleMdc(), options);
   await writeIfAllowed(path.join(root, '.cursor/rules/aafe-workflow-mode.mdc'), workflowModePointerRuleMdc(), options);
   await writeIfAllowed(path.join(root, '.cursor/rules/aafe-new-file-license.mdc'), fileLicenseRuleMdc(), options);
+  await writeIfAllowed(path.join(root, `.cursor/rules/${E2E_EXTERNAL_DATA_RULE_FILE}`), e2eExternalDataRuleMdc(), options);
   await writeIfAllowed(path.join(root, '.cursor/rules/aafe-ddd-gate.mdc'), dddPointerRuleMdc(), options);
   await writeIfAllowed(path.join(root, '.cursor/rules/aafe-pattern-gate.mdc'), patternPointerRuleMdc(), options);
   await writeIfAllowed(path.join(root, '.cursor/rules/aafe-sdd-gate.mdc'), sddPointerRuleMdc(), options);

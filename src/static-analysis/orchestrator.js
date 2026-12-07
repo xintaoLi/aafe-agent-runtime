@@ -24,6 +24,7 @@ import { AnalysisStorage } from './storage/persist.js';
 import { AnalysisCache } from './cache/AnalysisCache.js';
 import { buildModuleBundles } from './modules/buildBundles.js';
 import { EXTRACTOR_VERSION } from './ast/extractors.js';
+import { applyRefinementToBundle, BusinessBoundaryStore } from './refinement/BusinessBoundaryStore.js';
 
 const PHASE_LABELS = {
   repository: 'Repository scan',
@@ -86,6 +87,16 @@ export class AnalyzeOrchestrator {
     context.runtime.currentPhase = 'modules';
     const moduleStarted = Date.now();
     const moduleAnalysis = buildModuleBundles(context);
+    const refinementStore = new BusinessBoundaryStore({
+      root: context.config.root,
+      output: context.config.output
+    });
+    const persistedRefinements = await refinementStore.readAll();
+    if (persistedRefinements.size > 0) {
+      moduleAnalysis.bundles = (moduleAnalysis.bundles ?? []).map((bundle) =>
+        applyRefinementToBundle(bundle, persistedRefinements.get(bundle.name))
+      );
+    }
     context.moduleAnalysis = moduleAnalysis;
     const moduleDuration = Date.now() - moduleStarted;
     context.runtime.phaseTimings.modules = moduleDuration;

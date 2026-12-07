@@ -5,6 +5,7 @@ import { requirementIntakeRuleSection } from './requirementAnalysisRules.js';
 import { taskCompletionImpactRuleSection } from './completionImpactRules.js';
 import { tapdSubmitRuleSection } from './tapdSubmitRules.js';
 import { fileLicenseRuleSection } from './fileLicenseRules.js';
+import { e2eExternalDataRuleSection } from './e2eExternalDataRules.js';
 import { workflowModeRuleSection } from './workflowModeRules.js';
 
 /**
@@ -89,6 +90,10 @@ function buildHermesAgentsMd(ctx, layered) {
     '## File license',
     '',
     fileLicenseRuleSection(ctx).trim(),
+    '',
+    '## E2E external data & MCP sync',
+    '',
+    e2eExternalDataRuleSection(ctx).trim(),
     '',
     '## AAFE Skill Router',
     '',

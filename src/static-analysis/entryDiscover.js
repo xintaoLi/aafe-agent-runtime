@@ -58,27 +58,86 @@ const COMMON_ENTRIES = [
 
 /**
  * Discover project entry files from package.json + known build tools.
+ * Supports scoping to one or more sub-project `entryRoots` (e.g. `['packages/web-v3']`).
  * @param {string} root
  * @param {object} [options]
  */
 export async function discoverProjectEntries(root, options = {}) {
-  const pkg = await readJson(path.join(root, 'package.json'));
+  const rawRoots = Array.isArray(options.entryRoots) && options.entryRoots.length > 0
+    ? options.entryRoots
+    : ['.'];
+  const entryRoots = [...new Set(rawRoots.map((item) => normalizeRel(item || '.') || '.'))];
+
+  // If scoped exclusively to sub-project directories (e.g. ['packages/web-v3']),
+  // discover entries inside each target root so root wrapper scripts do not
+  // overshadow real frontend entrypoints.
+  if (!entryRoots.includes('.')) {
+    return discoverScopedEntries(root, entryRoots, options);
+  }
+
+  return discoverSingleRootEntries(root, '', options);
+}
+
+async function discoverScopedEntries(root, entryRoots, options = {}) {
+  const combinedEntries = [];
+  const combinedCandidates = [];
+  const seenEntries = new Set();
+  const seenCandidates = new Set();
+  let primaryMeta = null;
+
+  for (const relRoot of entryRoots) {
+    const absRoot = path.join(root, relRoot);
+    const sub = await discoverSingleRootEntries(absRoot, relRoot, options);
+    if (!primaryMeta) primaryMeta = sub;
+    for (const item of sub.entries ?? []) {
+      if (seenEntries.has(item.file)) continue;
+      seenEntries.add(item.file);
+      combinedEntries.push(item);
+    }
+    for (const item of sub.allCandidates ?? []) {
+      if (seenCandidates.has(item.file)) continue;
+      seenCandidates.add(item.file);
+      combinedCandidates.push(item);
+    }
+  }
+
+  const rootPkg = await readJson(path.join(root, 'package.json'));
+  return {
+    buildTool: primaryMeta?.buildTool ?? 'unknown',
+    frameworkHint: primaryMeta?.frameworkHint ?? 'generic',
+    packageName: primaryMeta?.packageName ?? rootPkg.name ?? path.basename(root),
+    entryRoots,
+    entries: combinedEntries.slice(0, options.maxEntries ?? 40),
+    allCandidates: combinedCandidates.slice(0, 80),
+    llmDetection: { status: 'reserved', enabled: false }
+  };
+}
+
+async function discoverSingleRootEntries(targetAbsRoot, prefixRel = '', options = {}) {
+  const pkg = await readJson(path.join(targetAbsRoot, 'package.json'));
   const deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
-  const buildTool = detectBuildTool(root, pkg, deps, await listRootConfigFiles(root));
+  const buildTool = detectBuildTool(targetAbsRoot, pkg, deps, await listRootConfigFiles(targetAbsRoot));
   const frameworkHint = detectFrameworkHint(deps, pkg, buildTool);
   const entries = [];
   const seen = new Set();
 
+  const withPrefix = (relFile) => {
+    const clean = normalizeRel(relFile);
+    if (!prefixRel || prefixRel === '.') return clean;
+    return normalizeRel(path.posix.join(prefixRel, clean));
+  };
+
   const push = (file, source, kind = 'entry') => {
     if (!file) return;
-    const normalized = normalizeRel(file);
-    if (seen.has(normalized)) return;
-    seen.add(normalized);
-    entries.push({ file: normalized, source, kind, exists: null });
+    const localNormalized = normalizeRel(file);
+    const fullNormalized = withPrefix(localNormalized);
+    if (seen.has(fullNormalized)) return;
+    seen.add(fullNormalized);
+    entries.push({ file: fullNormalized, localFile: localNormalized, source, kind, exists: null });
   };
 
   collectPackageEntries(pkg, push);
-  await collectBuildConfigEntries(root, buildTool, push);
+  await collectBuildConfigEntries(targetAbsRoot, buildTool, push);
   for (const candidate of COMMON_ENTRIES) push(candidate, 'convention', 'candidate');
 
   if (frameworkHint === 'next' || buildTool === 'next') {
@@ -90,11 +149,11 @@ export async function discoverProjectEntries(root, options = {}) {
 
   const resolved = [];
   for (const entry of entries) {
-    const absolute = path.join(root, entry.file);
+    const absolute = path.join(targetAbsRoot, entry.localFile);
     const exists = await pathExists(absolute);
     if (!exists && entry.kind === 'candidate') continue;
     if (!exists && entry.kind === 'framework-entry') continue;
-    resolved.push({ ...entry, exists: Boolean(exists) });
+    resolved.push({ file: entry.file, source: entry.source, kind: entry.kind, exists: Boolean(exists) });
   }
 
   // Prefer existing real entries; keep package/bin even if missing for visibility.
@@ -103,7 +162,8 @@ export async function discoverProjectEntries(root, options = {}) {
   const result = {
     buildTool,
     frameworkHint,
-    packageName: pkg.name ?? path.basename(root),
+    packageName: pkg.name ?? path.basename(targetAbsRoot),
+    entryRoots: [prefixRel || '.'],
     entries: (primary.length ? primary : existing).slice(0, options.maxEntries ?? 40),
     allCandidates: resolved.slice(0, 80),
     llmDetection: { status: 'reserved', enabled: false }
@@ -112,8 +172,9 @@ export async function discoverProjectEntries(root, options = {}) {
   if (!result.entries.length && pkg.bin) {
     // Library/CLI projects: treat bin/main as logical entries even when already listed.
     collectPackageEntries(pkg, (file, source, kind) => {
-      if (!result.entries.find((item) => item.file === normalizeRel(file))) {
-        result.entries.push({ file: normalizeRel(file), source, kind, exists: false });
+      const full = withPrefix(file);
+      if (!result.entries.find((item) => item.file === full)) {
+        result.entries.push({ file: full, source, kind, exists: false });
       }
     });
   }
@@ -151,7 +212,12 @@ function collectPackageEntries(pkg, push) {
   for (const [name, script] of Object.entries(scripts)) {
     if (!/^(dev|start|serve|build)$/.test(name) && !name.includes('dev') && !name.includes('serve')) continue;
     const match = String(script).match(/(?:node|tsx|ts-node|vite|webpack)\s+([^\s]+\.(?:[cm]?[jt]sx?))/);
-    if (match) push(stripDot(match[1]), `package.json#scripts.${name}`);
+    if (!match) continue;
+    const scriptFile = stripDot(match[1]);
+    // Skip auxiliary build/verification tool scripts (e.g. `tools/verify-*.mjs`, `scripts/build-*.mjs`)
+    // so they do not pollute frontend SPA entrypoints.
+    if (/^(?:tools|scripts)\//.test(scriptFile) && name === 'build') continue;
+    push(scriptFile, `package.json#scripts.${name}`);
   }
 }
 
@@ -180,10 +246,19 @@ async function collectBuildConfigEntries(root, buildTool, push) {
       for (const match of content.matchAll(/(?:input|entry)\s*:\s*['"`]([^'"`]+)['"`]/g)) {
         push(stripDot(match[1]), 'vite.config');
       }
-      // Vite default SPA root index.html -> script
-      const html = await safeRead(path.join(root, 'index.html'));
-      for (const match of html.matchAll(/<script[^>]+src=["']([^"']+)["']/g)) {
-        push(stripDot(match[1].replace(/^\//, '')), 'index.html');
+      // Vite SPA index.html (root or src/index.html) -> script entry
+      for (const htmlRel of ['index.html', 'src/index.html']) {
+        const html = await safeRead(path.join(root, htmlRel));
+        if (!html) continue;
+        const htmlDir = path.posix.dirname(htmlRel);
+        for (const match of html.matchAll(/<script[^>]+src=["']([^"']+)["']/g)) {
+          const rawSrc = match[1];
+          if (/^https?:\/\//i.test(rawSrc)) continue;
+          const clean = stripDot(rawSrc.replace(/^\//, ''));
+          const resolved = htmlDir === '.' ? clean : path.posix.join(htmlDir, clean);
+          push(resolved, htmlRel);
+          if (resolved !== clean) push(clean, htmlRel);
+        }
       }
     }
   }
