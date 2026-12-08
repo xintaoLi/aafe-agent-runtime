@@ -162,9 +162,9 @@ Pull Request
 发布 npm 后，目标项目可以直接使用：
 
 ```bash
-npx --yes @aafe/agent-runtime@latest knowledge init
-npx --yes @aafe/agent-runtime@latest knowledge update
-npx --yes @aafe/agent-runtime@latest knowledge sync
+npx --yes @bkagents/agent-runtime@latest knowledge init
+npx --yes @bkagents/agent-runtime@latest knowledge update
+npx --yes @bkagents/agent-runtime@latest knowledge sync
 ```
 
 默认行为：
@@ -187,13 +187,13 @@ npx --yes @aafe/agent-runtime@latest knowledge sync
 预览更新：
 
 ```bash
-npx --yes @aafe/agent-runtime@latest knowledge update --dry-run
+npx --yes @bkagents/agent-runtime@latest knowledge update --dry-run
 ```
 
 自定义路径：
 
 ```bash
-npx --yes @aafe/agent-runtime@latest knowledge update \
+npx --yes @bkagents/agent-runtime@latest knowledge update \
   --architecture-docs=.docs \
   --knowledge-docs=.docs/aafe-generated
 ```
@@ -201,8 +201,8 @@ npx --yes @aafe/agent-runtime@latest knowledge update \
 Knowledge Web 可视化：
 
 ```bash
-npx --yes @aafe/agent-runtime@latest knowledge-web
-npx --yes @aafe/agent-runtime@latest knowledge-web --serve --port=4173
+npx --yes @bkagents/agent-runtime@latest knowledge-web
+npx --yes @bkagents/agent-runtime@latest knowledge-web --serve --port=4173
 ```
 
 默认生成模块化 Knowledge Web：

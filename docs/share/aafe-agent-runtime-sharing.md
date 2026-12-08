@@ -1,7 +1,7 @@
 # AAFE Agent Runtime：让 AI Coding 从功能堆叠走向架构化落地
 
 > 分享时间：2026年6月17日 星期三 15:23:12  
-> 项目：`@aafe/agent-runtime`  
+> 项目：`@bkagents/agent-runtime`
 > 定位：Universal Frontend Architecture Runtime + Project Memory + Project Architecture Locator + DDD + Design Pattern Advisor  
 > 案例：`bkbase-mirror` commit `1f1de9a6a356a9424ae7c92f17e55bc19a7c909d`，`feat: 优化整体设计模式 --story=134005410`
 
@@ -69,7 +69,7 @@ Memory Recall
 在业务项目内安装 npm 包并初始化：
 
 ```bash
-npm install --save-dev @aafe/agent-runtime
+npm install --save-dev @bkagents/agent-runtime
 npx aafe init --yes --framework=vue --scenarios=complex --template=complex --editors=cursor
 npx aafe doctor
 ```

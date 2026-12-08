@@ -45,7 +45,7 @@
 
 - Node.js `>= 18`
 - 项目已 `aafe init`，存在 `.aafe.config.json`
-- 本机已安装 `@cursor/sdk`（`@aafe/agent-runtime` 的依赖）
+- 本机已安装 `@cursor/sdk`（`@bkagents/agent-runtime` 的依赖）
 - 一份 Cursor API Key（用户 Key 或 Team Service Account Key）
 
 Key 在 [Cursor Dashboard → Integrations](https://cursor.com/dashboard/integrations) 创建。Team Admin API Key 目前不能用于 SDK。

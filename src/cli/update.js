@@ -613,7 +613,7 @@ export async function updateConfigLastUpdateTime(root, options = {}) {
 export async function checkAgentsUpdateStatus(root, options = {}) {
   const configFile = options.configFile || '.aafe/config.json';
   const maxAgeDays = options.maxAgeDays ?? AGENTS_UPDATE_MAX_AGE_DAYS;
-  const packageName = options.packageName ?? '@aafe/agent-runtime';
+  const packageName = options.packageName ?? '@bkagents/agent-runtime';
   const currentVersion = options.currentVersion ?? '0.0.0';
   const runtimeDir = path.join(root, '.aafe', 'runtime');
 

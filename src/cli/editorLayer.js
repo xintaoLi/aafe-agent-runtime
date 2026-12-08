@@ -242,7 +242,7 @@ function buildModuleManifest(adapter, ctx) {
     layerPattern: adapter.layerPattern.replace('{module}', ctx.moduleName),
     retainInInstallDir: [...RETAIN_IN_INSTALL_DIR],
     editorOnlyAtWorkspaceRoot: true,
-    generatedBy: '@aafe/agent-runtime'
+    generatedBy: '@bkagents/agent-runtime'
   }, null, 2)}\n`;
 }
 
@@ -316,7 +316,7 @@ function shouldSkipMigrationEntry(name) {
 
 async function writeMigrationReadme(baseDir, meta, fileName = 'AAFE-MIGRATION-README.txt') {
   await writeFile(path.join(baseDir, fileName), [
-    `This ${meta.adapter.dirName ?? meta.adapter.rootFile} entry was migrated to workspace root by @aafe/agent-runtime.`,
+    `This ${meta.adapter.dirName ?? meta.adapter.rootFile} entry was migrated to workspace root by @bkagents/agent-runtime.`,
     `Editor: ${meta.adapter.label}`,
     `Workspace root: ${meta.workspaceRoot}`,
     `Install dir: ${meta.installRoot}`,

@@ -51,7 +51,7 @@ try {
   assert.ok(!pack.files.some((file) => file.path.startsWith('ai-bots/')));
   assert.ok(!pack.files.some((file) => /wecom\.local\.json|wecom\/logs/.test(file.path)));
   const project = path.join(temp, 'project');
-  const installed = path.join(project, 'node_modules/@aafe/agent-runtime');
+  const installed = path.join(project, 'node_modules/@bkagents/agent-runtime');
   await mkdir(installed, { recursive: true });
   await exec('tar', ['-xzf', path.join(temp, pack.filename), '--strip-components=1', '-C', installed]);
   await assert.rejects(access(path.join(installed, 'ai-bots')), { code: 'ENOENT' });

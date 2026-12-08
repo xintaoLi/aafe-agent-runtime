@@ -1,6 +1,6 @@
-# @aafe/agent-runtime
+# @bkagents/agent-runtime
 
-`@aafe/agent-runtime` 是面向前端工程的项目级 AI 架构运行时。它把 AI Coding 从「直接改代码」升级为一条可审计的链路：
+`@bkagents/agent-runtime` 是面向前端工程的项目级 AI 架构运行时。它把 AI Coding 从「直接改代码」升级为一条可审计的链路：
 
 ```text
 需求接入/分支判定 → SDD + 架构规划 → 实施 → 批判审查 → 影响分析/自测 → 提交/PR → TAPD 回填（按需） → 知识更新
@@ -60,7 +60,7 @@ AAFE 默认只做编排、分析和上下文交付；启用 Cursor developer exe
 默认 npm 安装仅提供 AAFE CLI / Runtime，发布包不包含 `ai-bots/wecom`，也不安装企微 Bot SDK。`init`、`update`、`doctor` 等普通命令不加载 WeCom；默认 `update` 不安装、启动或更新 Bot。Bot 统一使用 `aafe bot start --wecom` 显式启动，后续其他 Bot 通过独立适配器扩展。企微 Bot 需在 AAFE 源码的 `ai-bots/wecom` 目录另行安装依赖；默认 npm 安装包执行启动命令会提示未安装，不自动下载 Bot。旧命令 `aafe wecom` 保留兼容。
 
 ```bash
-npm install --save-dev @aafe/agent-runtime
+npm install --save-dev @bkagents/agent-runtime
 npx aafe init --yes \
   --framework=vue \
   --scenarios=complex,admin,dashboard,workflow,graph \
@@ -87,7 +87,7 @@ SDD 默认启用并融合进 feature pipeline；DDD 与设计模式知识包始�
 ### 一条命令完成迁移
 
 ```bash
-npm install --save-dev @aafe/agent-runtime@latest
+npm install --save-dev @bkagents/agent-runtime@latest
 npx aafe update --yes
 npx aafe doctor
 ```
@@ -96,7 +96,7 @@ npx aafe doctor
 
 ```bash
 cd bklog/web
-npm install --save-dev @aafe/agent-runtime@latest
+npm install --save-dev @bkagents/agent-runtime@latest
 npx aafe update --yes --module-name=web --migrate-editors
 npx aafe doctor
 ```
@@ -140,7 +140,7 @@ src/runtime/   →  src/agent-platform/skill-runtime/
 直接深链到这些路径的代码需要改导入。从包名根导入不受影响：
 
 ```js
-import { AgentRuntime, analyzePatternComposition } from '@aafe/agent-runtime';
+import { AgentRuntime, analyzePatternComposition } from '@bkagents/agent-runtime';
 ```
 
 
@@ -236,7 +236,7 @@ npx aafe pattern gate "加个列表页"    # 期望 disabled
 `.aafe/runtime/` 全部纳入版本库时，回滚即：
 
 ```bash
-npm install --save-dev @aafe/agent-runtime@0.1.22
+npm install --save-dev @bkagents/agent-runtime@0.1.22
 git checkout -- .aafe/runtime .aafe/config.json
 ```
 
@@ -397,7 +397,7 @@ aafe doctor
 
 ```bash
 cd bklog/web
-npm install --save-dev @aafe/agent-runtime
+npm install --save-dev @bkagents/agent-runtime
 
 # 交互式：分析双目录、提示模块名、确认迁移
 npx aafe init --editors=cursor,codebuddy
@@ -460,8 +460,8 @@ npx aafe init --yes \
 
 ```bash
 npm install
-npx --yes @aafe/agent-runtime@latest update
-npx --yes @aafe/agent-runtime@latest doctor
+npx --yes @bkagents/agent-runtime@latest update
+npx --yes @bkagents/agent-runtime@latest doctor
 ```
 
 `aafe update` 默认会：
@@ -1707,9 +1707,9 @@ AAFE 提供两条互不替代的链路：
 
 
 ```bash
-npx --yes @aafe/agent-runtime@latest skills list --github
-npx --yes @aafe/agent-runtime@latest skills install knowledge-center --github
-npx --yes @aafe/agent-runtime@latest skills install aafe-vue-complex-runtime --github
+npx --yes @bkagents/agent-runtime@latest skills list --github
+npx --yes @bkagents/agent-runtime@latest skills install knowledge-center --github
+npx --yes @bkagents/agent-runtime@latest skills install aafe-vue-complex-runtime --github
 ```
 
 不要使用 `aafe skills install` 替代业务项目的 `aafe init/update/analyze/doctor`。

@@ -1,6 +1,6 @@
 # AAFE Publishable Package Plan
 
-This directory contains publishable package placeholders for splitting `@aafe/agent-runtime` into independent packages.
+This directory contains publishable package placeholders for splitting `@bkagents/agent-runtime` into independent packages.
 
 ## Core
 

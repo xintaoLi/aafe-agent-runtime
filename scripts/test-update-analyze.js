@@ -175,7 +175,7 @@ assert.deepEqual(await readConfigLastUpdateTime(agentsTmp), {
 });
 
 const checkBefore = await checkAgentsUpdateStatus(agentsTmp, {
-  packageName: '@aafe/agent-runtime',
+  packageName: '@bkagents/agent-runtime',
   currentVersion: '0.2.34',
   latestVersion: '0.2.35',
   now: '2026-12-07T00:00:00Z'
@@ -188,7 +188,7 @@ assert.equal(checkBefore.recommendedAction, 'run-update-ai');
 
 await mkdir(path.join(agentsTmp, '.aafe', 'runtime'), { recursive: true });
 const checkOutdated = await checkAgentsUpdateStatus(agentsTmp, {
-  packageName: '@aafe/agent-runtime',
+  packageName: '@bkagents/agent-runtime',
   currentVersion: '0.2.34',
   latestVersion: '0.2.35',
   now: '2026-12-07T00:00:00Z'
@@ -205,7 +205,7 @@ assert.equal(parsedConfig['last-update-time'], '2026-12-07');
 assert.equal(parsedConfig.runtime, '.aafe/runtime');
 
 const checkFresh = await checkAgentsUpdateStatus(agentsTmp, {
-  packageName: '@aafe/agent-runtime',
+  packageName: '@bkagents/agent-runtime',
   currentVersion: '0.2.35',
   latestVersion: '0.2.35',
   now: '2026-12-07T00:00:00Z'
@@ -223,7 +223,7 @@ const scriptAbs = path.join(agentsTmp, UPDATE_CHECK_SCRIPT_REL);
 await access(scriptAbs);
 await writeFile(
   path.join(agentsTmp, 'package.json'),
-  `${JSON.stringify({ name: 'fixture', devDependencies: { '@aafe/agent-runtime': '^0.2.34' } }, null, 2)}\n`,
+  `${JSON.stringify({ name: 'fixture', devDependencies: { '@bkagents/agent-runtime': '^0.2.34' } }, null, 2)}\n`,
   'utf8'
 );
 
@@ -236,7 +236,7 @@ const { stdout: outdatedOut } = await execFileAsync(process.execPath, [scriptAbs
 const outdatedJson = JSON.parse(outdatedOut);
 assert.equal(outdatedJson.action, 'would-update');
 assert.equal(outdatedJson.reason, 'outdated-package');
-assert.ok(outdatedJson.command.includes('@aafe/agent-runtime@latest update-ai'));
+assert.ok(outdatedJson.command.includes('@bkagents/agent-runtime@latest update-ai'));
 
 await rm(path.join(agentsTmp, '.aafe', 'runtime'), { recursive: true, force: true });
 const { stdout: uninitOut } = await execFileAsync(process.execPath, [scriptAbs, '--offline', '--dry-run']);

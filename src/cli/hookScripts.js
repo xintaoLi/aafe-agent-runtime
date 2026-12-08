@@ -8,7 +8,7 @@
 /**
  * Locates the CLI without assuming a global install.
  *
- * The documented setup is `npm install --save-dev @aafe/agent-runtime`, which
+ * The documented setup is `npm install --save-dev @bkagents/agent-runtime`, which
  * puts the binary in `node_modules/.bin` and nowhere on `PATH`. A hook that
  * only probes `command -v aafe` therefore finds nothing and exits silently, so
  * the whole post-task chain — knowledge refresh, runtime update, migrations,

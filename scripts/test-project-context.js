@@ -25,7 +25,7 @@ assert.ok(openclawContext.instructions.length > 0);
 assert.ok(context.rules.some((entry) => entry.source.endsWith('.aafe/rules/git-workflow.md')));
 assert.ok(context.skills.some((entry) => entry.source.endsWith('.aafe/skills/tapd-git-pr/SKILL.md')));
 assert.ok(context.layers.some((layer) => layer.scope === 'workspace'));
-assert.equal((await discoverProjectContext(runtimeRoot)).projectName, '@aafe/agent-runtime');
+assert.equal((await discoverProjectContext(runtimeRoot)).projectName, '@bkagents/agent-runtime');
 
 const fixture = await mkdtemp(path.join(os.tmpdir(), 'aafe-project-context-'));
 try {

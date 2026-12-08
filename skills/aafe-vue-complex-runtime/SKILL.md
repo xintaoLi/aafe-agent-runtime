@@ -42,8 +42,8 @@ AAFE Runtime 作为可发布到 GitHub 和 npm 的包，提供两条互不替代
 - 目标：目标 Agent 的 Skills 目录，例如 `$SIBOOT_WORKSPACE_PATH/skills/{skill-name}/SKILL.md` 或用户显式提供的 `--target`。
 - 命令：
   ```bash
-  npx --yes @aafe/agent-runtime@latest skills list --github
-  npx --yes @aafe/agent-runtime@latest skills install aafe-vue-complex-runtime --github --target="/path/to/agent/skills"
+  npx --yes @bkagents/agent-runtime@latest skills list --github
+  npx --yes @bkagents/agent-runtime@latest skills install aafe-vue-complex-runtime --github --target="/path/to/agent/skills"
   ```
 - 不写入业务项目 `.ai-agent/`。
 
@@ -51,11 +51,11 @@ AAFE Runtime 作为可发布到 GitHub 和 npm 的包，提供两条互不替代
 
 适用于：业务项目要接入、更新、分析或诊断 AAFE Runtime。
 
-- 来源：npm 包 `@aafe/agent-runtime`。
+- 来源：npm 包 `@bkagents/agent-runtime`。
 - 目标：当前业务项目的 `.ai-agent/`、`.aafe.config.json`、编辑器配置。
 - 命令：
   ```bash
-  npm install --save-dev @aafe/agent-runtime
+  npm install --save-dev @bkagents/agent-runtime
   npx aafe init --yes --framework=vue --scenarios=complex --template=complex --editors=cursor
   npx aafe update
   npx aafe analyze
@@ -100,8 +100,8 @@ Complex Frontend Scenario Pack 工作流：
 ### 1) 初始化 Vue + Complex Runtime
 
 ```bash
-npx --yes @aafe/agent-runtime@latest init --yes --framework=vue --scenarios=complex --template=complex --editors=cursor
-npx --yes @aafe/agent-runtime@latest doctor
+npx --yes @bkagents/agent-runtime@latest init --yes --framework=vue --scenarios=complex --template=complex --editors=cursor
+npx --yes @bkagents/agent-runtime@latest doctor
 ```
 
 ### 2) 更新已安装项目的最新能力

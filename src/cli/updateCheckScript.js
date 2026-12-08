@@ -3,7 +3,7 @@ import path from 'node:path';
 
 export const UPDATE_CHECK_SCRIPT_REL = '.aafe/scripts/check-aafe-update.mjs';
 
-export function buildUpdateCheckScript({ packageName = '@aafe/agent-runtime' } = {}) {
+export function buildUpdateCheckScript({ packageName = '@bkagents/agent-runtime' } = {}) {
   const pkgLiteral = JSON.stringify(packageName);
   return `#!/usr/bin/env node
 /**

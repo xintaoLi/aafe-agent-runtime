@@ -1,6 +1,6 @@
 # AAFE Project Skills 索引按需加载优化说明
 
-> 版本目标：`@aafe/agent-runtime@0.1.7`  
+> 版本目标：`@bkagents/agent-runtime@0.1.7`
 > 适用场景：多编辑器（Cursor / CodeBuddy / Claude / Codex / VS Code 等）共用同一套 `.aafe/runtime` 项目知识  
 > 关联项目样例：`bklog/web`
 
@@ -10,7 +10,7 @@
 
 ### 1.1 问题从哪里来
 
-`@aafe/agent-runtime` 的设计目标是：
+`@bkagents/agent-runtime` 的设计目标是：
 
 - 以 `.aafe/runtime` 作为**唯一项目 AI Runtime / 知识根**
 - 通过编辑器 adapter（`.cursor` / `.codebuddy` / ...）把 Agent 引导进 AAFE pipeline
@@ -151,7 +151,7 @@ Cursor 只会把符合以下结构的 Skill 注入 `agent_skills`：
 
 ---
 
-## 4. 包侧改动清单（`@aafe/agent-runtime`）
+## 4. 包侧改动清单（`@bkagents/agent-runtime`）
 
 建议版本：`0.1.6` → `0.1.7`  
 主要改动文件：`src/cli/bootstrap.js`、`src/cli/doctor.js`、必要时 `README.md`
@@ -265,7 +265,7 @@ Forbidden:
 
 ```bash
 cd bklog/web
-npm i -D @aafe/agent-runtime@0.1.7
+npm i -D @bkagents/agent-runtime@0.1.7
 npm run aafe:sync    # 或 npx aafe update
 npm run aafe:doctor
 ```
@@ -316,7 +316,7 @@ description: BKLog Web 组件地图（src/components、src/global、注册点）
 
 1. 在 `aafe-agent-runtime` 实现：`skill-index` + `aafe-skill-router` + 瘦 hook + doctor + config  
 2. 本地对 `bklog/web` 执行 dry-run / sync 验证  
-3. 发布 `@aafe/agent-runtime@0.1.7`  
+3. 发布 `@bkagents/agent-runtime@0.1.7`
 4. 业务仓库 bump 依赖并 `aafe:sync`  
 5. 新开 Cursor / CodeBuddy 对话做三类域任务抽测  
 
@@ -346,6 +346,6 @@ description: BKLog Web 组件地图（src/components、src/global、注册点）
 
 最佳优化不是把知识复制进各编辑器，而是：
 
-> **在 `@aafe/agent-runtime` 中标准化“Skill Index On-Demand”协议，并用各编辑器 always-on / instruction 启动它。**
+> **在 `@bkagents/agent-runtime` 中标准化“Skill Index On-Demand”协议，并用各编辑器 always-on / instruction 启动它。**
 
 这能同时满足：多编辑器兼容、单一知识源、按需加载、可 `aafe update` 升级。

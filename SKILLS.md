@@ -2,7 +2,7 @@
 
 This directory publishes AAFE Agent Skills that can be downloaded directly from GitHub and installed into any compatible Agent Skills directory.
 
-This is only for the **Agent SKILLS download** use case. If a project wants to use `@aafe/agent-runtime` inside its own repository, install the npm package and use the CLI (`init`, `update`, `analyze`, `doctor`) instead.
+This is only for the **Agent SKILLS download** use case. If a project wants to use `@bkagents/agent-runtime` inside its own repository, install the npm package and use the CLI (`init`, `update`, `analyze`, `doctor`) instead.
 
 ## Usage boundary
 
@@ -37,19 +37,19 @@ Custom target: any compatible Agent Skills directory.
 Using AAFE CLI:
 
 ```bash
-npx --yes @aafe/agent-runtime@latest skills install aafe-vue-complex-runtime --github
+npx --yes @bkagents/agent-runtime@latest skills install aafe-vue-complex-runtime --github
 ```
 
 Preview only:
 
 ```bash
-npx --yes @aafe/agent-runtime@latest skills install aafe-vue-complex-runtime --github --dry-run
+npx --yes @bkagents/agent-runtime@latest skills install aafe-vue-complex-runtime --github --dry-run
 ```
 
 Specify target skills directory manually:
 
 ```bash
-npx --yes @aafe/agent-runtime@latest skills install aafe-vue-complex-runtime --github --target="/path/to/agent/skills"
+npx --yes @bkagents/agent-runtime@latest skills install aafe-vue-complex-runtime --github --target="/path/to/agent/skills"
 ```
 
 ## Direct download fallback

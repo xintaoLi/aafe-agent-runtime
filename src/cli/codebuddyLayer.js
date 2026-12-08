@@ -95,7 +95,7 @@ function buildModuleManifest(ctx) {
     },
     retainInInstallDir: [...RETAIN_IN_INSTALL_DIR],
     editorOnlyAtWorkspaceRoot: true,
-    generatedBy: '@aafe/agent-runtime',
+    generatedBy: '@bkagents/agent-runtime',
     note: 'Module layer (.codebuddy/{module}/) is the AAFE sync source; native discovery files live at .codebuddy/{rules,skills,settings.json,mcp.json} because CodeBuddy does not recurse into module subdirectories.'
   }, null, 2)}\n`;
 }
@@ -151,8 +151,8 @@ function buildCodeBuddyNativeRule(ctx, paths, aafeMd) {
     `# AAFE Architecture Runtime (${ctx.moduleName})`,
     '',
     paths.layered
-      ? `> Source of truth: \`.codebuddy/${ctx.moduleName}/aafe.md\`（由 \`@aafe/agent-runtime\` 生成）。`
-      : '> Source of truth: `.codebuddy/aafe.md`（由 `@aafe/agent-runtime` 生成）。',
+      ? `> Source of truth: \`.codebuddy/${ctx.moduleName}/aafe.md\`（由 \`@bkagents/agent-runtime\` 生成）。`
+      : '> Source of truth: `.codebuddy/aafe.md`（由 `@bkagents/agent-runtime` 生成）。',
     '> 本文件是 CodeBuddy 可识别的原生规则副本；`aafe sync/update` 时与模块层保持同步。',
     '',
     body.trim(),
