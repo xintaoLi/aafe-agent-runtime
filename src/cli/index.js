@@ -159,6 +159,7 @@ export async function runCli(argv) {
   }
 
   if (command === 'update' || command === 'updaet' || command === 'refresh') {
+    if (argv.includes('--help') || argv.includes('-h')) return printHelp();
     await runUpdateCommand(argv.slice(3));
     return;
   }
@@ -518,6 +519,8 @@ Knowledge options:
 
 Update options:
   --dry-run
+  --auto-update / --no-auto-update  Use a version check instead of full task-completion at Cursor session start
+  --restore-memory       Restore a unique intact conflict backup only over an untouched memory template
   --upgrade-package      Also upgrade the globally installed aafe package before refreshing project runtime
   --package-manager=npm|pnpm|yarn|bun
   --registry=<registry-url>

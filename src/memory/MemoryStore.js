@@ -51,7 +51,10 @@ export class MemoryStore {
     const q = String(query ?? '').toLowerCase();
     if (!q) return [];
     const records = await this.readRecords();
-    return records.filter((record) => {
+    // Keep runtime defaults out of the append-only log, compaction and remote uploads.
+    const shared = await safeRead(path.join(this.root, '.aafe/runtime/runtime/rendering-performance.json'));
+    const defaults = shared ? JSON.parse(shared) : [];
+    return [...defaults, ...records].filter((record) => {
       const text = [record.type, record.title, record.content, ...record.tags].join('\n').toLowerCase();
       return text.includes(q);
     });

@@ -115,7 +115,7 @@ export async function writeLayeredCursorAdapters({
   await writeIfAllowed(path.join(paths.skillsDir, 'ENTRY.md'), editorSkillEntry('Cursor', ctx), options);
   await writeIfAllowed(path.join(paths.hooksDir, 'run-hook.cmd'), cursorHookRunner(), options);
   await writeIfAllowed(path.join(paths.hooksDir, 'aafe-session-start'), cursorSessionStartHook(ctx), options);
-  await writeIfAllowed(path.join(paths.hooksDir, 'aafe-task-completion'), cursorTaskCompletionHook(ctx), options);
+  await writeIfAllowed(path.join(paths.hooksDir, 'aafe-task-completion'), taskCompletionHookScript({ ...ctx, autoUpdate: options.autoUpdate }), options);
   await writeIfAllowed(path.join(paths.contextDir, 'module.json'), moduleContextManifest(ctx), options);
   await mergeWorkspaceHooksJson(paths.hooksJson, moduleName, ctx, options);
   await makeExecutable(path.join(paths.hooksDir, 'aafe-session-start'));
@@ -420,10 +420,6 @@ SCRIPT_NAME="$1"
 shift
 exec bash "\${SCRIPT_DIR}/\${SCRIPT_NAME}" "$@"
 `;
-}
-
-function cursorTaskCompletionHook(ctx) {
-  return taskCompletionHookScript(ctx);
 }
 
 function cursorSessionStartHook(ctx) {

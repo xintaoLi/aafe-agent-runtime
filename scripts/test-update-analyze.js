@@ -20,10 +20,12 @@
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import {
   AGENTS_UPDATE_MAX_AGE_DAYS,
   checkAgentsUpdateStatus,
@@ -38,6 +40,8 @@ import { resolveForceAnalyzeDecision } from '../src/cli/prompts.js';
 import { runMigrations } from '../src/cli/migrate.js';
 import { AnalysisStorage, PRESERVED_ANALYZE_OUTPUT_DIRS } from '../src/static-analysis/storage/persist.js';
 import { UPDATE_CHECK_SCRIPT_REL, writeUpdateCheckScript } from '../src/cli/updateCheckScript.js';
+import { MemoryStore } from '../src/memory/MemoryStore.js';
+import { taskCompletionHookScript } from '../src/cli/hookScripts.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -46,6 +50,8 @@ assert.deepEqual(PRESERVED_ANALYZE_OUTPUT_DIRS, ['tasks', 'refinements']);
 const parsedDefault = parseUpdateOptions([]);
 assert.equal(parsedDefault.analyze, undefined);
 assert.equal(parsedDefault.yes, false);
+assert.equal(parseUpdateOptions(['--auto-update']).autoUpdate, true);
+assert.equal(parseUpdateOptions(['--no-auto-update']).autoUpdate, false);
 
 const parsedForce = parseUpdateOptions(['--analyze']);
 assert.equal(parsedForce.analyze, true);
@@ -227,6 +233,9 @@ await writeFile(
   'utf8'
 );
 
+const { stdout: missingVersion } = await execFileAsync(process.execPath, [scriptAbs, '--latest=0.2.34', '--dry-run']);
+assert.equal(JSON.parse(missingVersion).action, 'would-update', 'declared ranges are not applied versions');
+await updateConfigLastUpdateTime(agentsTmp, { currentVersion: '0.2.34' });
 const { stdout: skipOut } = await execFileAsync(process.execPath, [scriptAbs, '--latest=0.2.34']);
 const skipJson = JSON.parse(skipOut);
 assert.equal(skipJson.action, 'skip');
@@ -236,7 +245,20 @@ const { stdout: outdatedOut } = await execFileAsync(process.execPath, [scriptAbs
 const outdatedJson = JSON.parse(outdatedOut);
 assert.equal(outdatedJson.action, 'would-update');
 assert.equal(outdatedJson.reason, 'outdated-package');
-assert.ok(outdatedJson.command.includes('@bkagents/agent-runtime@latest update-ai'));
+assert.ok(outdatedJson.command.includes('@bkagents/agent-runtime@0.2.35 update --yes'));
+const { stdout: disabled } = await execFileAsync(process.execPath, [scriptAbs, '--session', '--latest=0.2.35', '--dry-run']);
+assert.equal(disabled, '');
+const modules = path.join(agentsTmp, 'node_modules');
+await mkdir(path.join(modules, '@bkagents/agent-runtime'), { recursive: true });
+await mkdir(path.join(modules, '.bin'), { recursive: true });
+await writeFile(path.join(modules, '@bkagents/agent-runtime/package.json'), JSON.stringify({ name: '@bkagents/agent-runtime', version: '0.2.36' }));
+await writeFile(path.join(modules, '.bin', process.platform === 'win32' ? 'aafe.cmd' : 'aafe'), '');
+const { stdout: localOut } = await execFileAsync(process.execPath, [scriptAbs, '--offline', '--dry-run']);
+assert.match(JSON.parse(localOut).command, /--no-install aafe update --yes/);
+await updateConfigLastUpdateTime(agentsTmp, { currentVersion: '0.2.37' });
+const { stdout: newerOut } = await execFileAsync(process.execPath, [scriptAbs, '--latest=0.2.35', '--dry-run']);
+assert.equal(JSON.parse(newerOut).reason, 'newer-runtime');
+await updateConfigLastUpdateTime(agentsTmp, { currentVersion: '0.2.36' });
 
 await rm(path.join(agentsTmp, '.aafe', 'runtime'), { recursive: true, force: true });
 const { stdout: uninitOut } = await execFileAsync(process.execPath, [scriptAbs, '--offline', '--dry-run']);
@@ -245,6 +267,67 @@ assert.equal(uninitJson.action, 'would-update');
 assert.equal(uninitJson.reason, 'uninitialized');
 
 await rm(agentsTmp, { recursive: true, force: true });
+
+// Exercise the real package CLI in an isolated project. Updating must refresh
+// shared knowledge without rewriting or exporting project-owned records.
+const sandbox = await mkdtemp(path.join(os.tmpdir(), 'aafe-update-memory-'));
+try {
+  await writeFile(path.join(sandbox, 'package.json'), '{"name":"example","private":true}');
+  const cli = fileURLToPath(new URL('../bin/aafe.js', import.meta.url));
+  const update = (...args) => execFileAsync(process.execPath, [
+    cli, 'update', '--yes', '--no-analyze', '--no-global-guide', '--no-knowledge', '--editors=cursor', ...args
+  ], { cwd: sandbox });
+  await update('--help');
+  await assert.rejects(access(path.join(sandbox, '.aafe')));
+  await update('--auto-update');
+  const store = new MemoryStore(sandbox);
+  const config = async () => JSON.parse(await readFile(path.join(sandbox, '.aafe/config.json'), 'utf8'));
+  assert.equal((await config()).upgrade.autoUpdate, true);
+  assert.ok((await config())['last-runtime-version']);
+  assert.equal((await store.search('滚动')).length, 3);
+  assert.equal((await store.readRecords()).length, 0);
+  const hook = path.join(sandbox, '.cursor/hooks/aafe-task-completion');
+  assert.match(await readFile(hook, 'utf8'), /check-aafe-update\.mjs.*--session/);
+  assert.match(taskCompletionHookScript({ moduleRelativePath: 'nested/app', autoUpdate: true }), /nested\/app\/\.aafe\/scripts/);
+  const memory = path.join(sandbox, '.aafe/memory');
+  const template = await readFile(path.join(memory, 'decisions.md'), 'utf8');
+  await store.add({ type: 'decision', content: 'local decision', tags: ['example'] });
+  const decision = await readFile(path.join(memory, 'decisions.md'), 'utf8');
+  const backup = path.join(sandbox, '.aafe/migrations/generated-conflicts/.aafe/memory');
+  await mkdir(backup, { recursive: true });
+  const digest = createHash('sha256').update(decision).digest('hex').slice(0, 12);
+  await writeFile(path.join(backup, `decisions.md.${digest}.legacy`), decision);
+  await writeFile(path.join(memory, 'decisions.md'), template);
+  await update('--restore-memory');
+  assert.equal(await readFile(path.join(memory, 'decisions.md'), 'utf8'), decision);
+  assert.equal((await config()).upgrade.autoUpdate, true);
+  if (process.platform !== 'win32') {
+    // Simulate installing a newer CLI while the registry is unavailable.
+    const sandboxModules = path.join(sandbox, 'node_modules');
+    await mkdir(path.join(sandboxModules, '.bin'), { recursive: true });
+    await mkdir(path.join(sandboxModules, '@bkagents'), { recursive: true });
+    await symlink(path.dirname(path.dirname(cli)), path.join(sandboxModules, '@bkagents/agent-runtime'));
+    await symlink(cli, path.join(sandboxModules, '.bin/aafe'));
+    const version = (await config())['last-runtime-version'];
+    await updateConfigLastUpdateTime(sandbox, { currentVersion: '0.0.0' });
+    const session = () => execFileAsync('bash', [hook], {
+      cwd: sandbox, env: { ...process.env, npm_config_offline: 'true' }
+    });
+    const last = await session();
+    assert.deepEqual(JSON.parse(last.stdout), {});
+    assert.equal((await config())['last-runtime-version'], version, last.stderr);
+    const { stdout } = await execFileAsync(process.execPath, [path.join(sandbox, UPDATE_CHECK_SCRIPT_REL), '--offline', '--dry-run']);
+    assert.equal(JSON.parse(stdout).action, 'skip');
+  }
+  await update('--no-auto-update');
+  assert.equal((await config()).upgrade.autoUpdate, false);
+  assert.doesNotMatch(await readFile(hook, 'utf8'), /--session/);
+  assert.equal(await readFile(path.join(memory, 'decisions.md'), 'utf8'), decision);
+  assert.equal((await store.search('local decision')).length, 1);
+  assert.equal((await store.search('滚动')).length, 3);
+} finally {
+  await rm(sandbox, { recursive: true, force: true });
+}
 
 console.log('update-analyze tests passed');
 

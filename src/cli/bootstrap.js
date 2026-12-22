@@ -1,4 +1,4 @@
-import { appendFile, chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { runMigrations } from './migrate.js';
 import { taskCompletionHookScript } from './hookScripts.js';
@@ -66,14 +66,14 @@ export async function bootstrapProject(root, detection, options = {}) {
   const beforeWrite = await runMigrations(root);
   const plan = createTemplatePlan(detection, options);
   await writeRuntime(root, detection, options, plan);
-  await writeConfig(root, detection, options, plan);
+  const autoUpdate = await writeConfig(root, detection, options, plan);
   await writeUpdateCheckScript(root, options);
   // Last on purpose. Migrations retire superseded files and drop legacy config
   // keys, so they have to see the finished layout: the replacement tree must
   // already exist before its predecessor is removed, and `writeConfig` merges
   // the old config forward, so anything dropped earlier would just come back.
   const afterWrite = await runMigrations(root);
-  await writeEditorAdapters(root, detection, options, plan);
+  await writeEditorAdapters(root, detection, { ...options, autoUpdate }, plan);
   await writePackageManifest(root, options, plan);
   const globalGuide = await syncGlobalEditorGuides(root, {
     dryRun: Boolean(options.dryRun),
@@ -323,6 +323,9 @@ async function writeConfig(root, _detection, options, plan) {
   if (existingConfig.upgrade) {
     config.upgrade = existingConfig.upgrade;
   }
+  if (options.autoUpdate !== undefined) {
+    config.upgrade = { ...config.upgrade, autoUpdate: options.autoUpdate };
+  }
 
   const preservedLastUpdateTime = options.lastUpdateTime ?? existingConfig['last-update-time'];
   if (typeof preservedLastUpdateTime === 'string' && preservedLastUpdateTime.trim()) {
@@ -363,6 +366,7 @@ async function writeConfig(root, _detection, options, plan) {
 
   await writeIfAllowed(path.join(root, '.aafe/config.json'), `${JSON.stringify(config, null, 2)}\n`, options);
   await writeAgentsConfig(root, options);
+  return config.upgrade?.autoUpdate === true;
 }
 
 /**
@@ -439,7 +443,7 @@ async function writeFlatCursorAdapters(root, options) {
   await writeIfAllowed(path.join(root, '.cursor/hooks.json'), cursorHooks(), options);
   await writeIfAllowed(path.join(root, '.cursor/hooks/run-hook.cmd'), cursorHookRunner(), options);
   await writeIfAllowed(path.join(root, '.cursor/hooks/aafe-session-start'), cursorSessionStartHook(), options);
-  await writeIfAllowed(path.join(root, '.cursor/hooks/aafe-task-completion'), cursorTaskCompletionHook(), options);
+  await writeIfAllowed(path.join(root, '.cursor/hooks/aafe-task-completion'), taskCompletionHookScript({ autoUpdate: options.autoUpdate }), options);
   await makeExecutable(path.join(root, '.cursor/hooks/aafe-session-start'));
   await makeExecutable(path.join(root, '.cursor/hooks/aafe-task-completion'));
   await makeExecutable(path.join(root, '.cursor/hooks/run-hook.cmd'));
@@ -458,6 +462,7 @@ function runtimeFiles(_detection, plan) {
     '.aafe/runtime/runtime/gates.yaml': gates(),
     '.aafe/runtime/runtime/protocol.md': protocol(),
     '.aafe/runtime/runtime/memory.md': memoryRuntime(),
+    '.aafe/runtime/runtime/rendering-performance.json': renderingPerformanceMemory(),
     '.aafe/runtime/skills/memory-recaller.md': memoryRecallerSkill(),
     '.aafe/runtime/skills/memory-writer.md': memoryWriterSkill(),
     '.aafe/runtime/skills/experience-recorder.md': experienceRecorderSkill(),
@@ -755,6 +760,14 @@ async function writeGeneratedFile(root, rel, latest, options) {
   const filePath = path.join(root, rel);
   await mkdir(path.dirname(filePath), { recursive: true });
   const fileExists = await exists(filePath);
+  // Memory is project-owned even during a forced refresh. Older versions
+  // archived it as a generated conflict before replacing it with boilerplate.
+  if (rel.startsWith('.aafe/memory/') && fileExists) {
+    if (options.restoreMemory && !options.dryRun && await safeRead(filePath) === latest) {
+      await restoreMemoryBackup(root, rel);
+    }
+    return;
+  }
   if (!fileExists || !options.force) return writeIfAllowed(filePath, latest, options);
 
   const previous = await safeRead(filePath);
@@ -762,6 +775,24 @@ async function writeGeneratedFile(root, rel, latest, options) {
   const merged = mergeCustomBlocks(previous, latest);
   await preserveGeneratedConflict(root, rel, previous, merged !== latest ? 'custom-blocks-merged' : 'manual-merge-required');
   await writeFile(filePath, merged);
+}
+
+async function restoreMemoryBackup(root, rel) {
+  const directory = path.join(root, '.aafe/migrations/generated-conflicts', path.dirname(rel));
+  const entries = await readdir(directory, { withFileTypes: true }).catch(error => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  const prefix = `${path.basename(rel)}.`;
+  const candidates = entries.filter(entry => entry.isFile() && entry.name.startsWith(prefix)
+    && /^[a-f0-9]{12}\.legacy$/.test(entry.name.slice(prefix.length)));
+  // Never guess between conflicting historical versions or consume an edited backup.
+  if (candidates.length !== 1) return;
+  const [backup] = candidates;
+  const text = await readFile(path.join(directory, backup.name), 'utf8');
+  const digest = createHash('sha256').update(text).digest('hex').slice(0, 12);
+  if (backup.name !== `${prefix}${digest}.legacy`) return;
+  await writeFile(path.join(root, rel), text);
 }
 
 function mergeCustomBlocks(previous, latest) {
@@ -857,6 +888,7 @@ ${projectAcceptancePrecedenceMarkdown('.aafe/runtime')}
 Load only the domain skill that matches the current task. Common domain hints:
 
 - components / UI / Vue / React / TSX / global components / registration -> components skill
+- Large lists, grids, nested trees, scrolling, long frames, 卡顿或白屏：设计、实现、排查及评审前按需读取 \`.aafe/runtime/runtime/rendering-performance.json\`，逐项约定可见内容、交互与资源预算。
 - hooks / composables / stateful behavior / side effects -> hooks or composables skill
 - services / API / request / data access / client adapter -> api-services skill
 - routes / pages / module boundaries / architecture map -> architecture skill or \`.aafe/runtime/skills/architecture-on-demand.md\`
@@ -1100,10 +1132,38 @@ Experience sedimentation rule:
 `;
 }
 
+// Package-owned, versioned separately from project records and remote sync.
+function renderingPerformanceMemory() {
+  const entries = [
+    {
+      id: 'aafe.rendering.visible-first', type: 'decision',
+      title: '大列表、表格与复杂树的架构设计：可读内容优先',
+      content: '分别定义输入到首个可读内容、结构就绪、可交互的预算。解析结果按输入和版本复用，展示节点独立回收，保留高度、焦点、选区和手动展开。整表共享帧预算，可见区优先、按方向预绘、反向抢占，快滚暂缓分词等细节，停滚补齐并取消过期任务。隔离高频 hover 和工具栏依赖，避免整表响应。按实测决定缓冲和回收上限。'
+    },
+    {
+      id: 'aafe.rendering.paint-diagnosis', type: 'experience',
+      title: '快速滚动白屏和长帧：缓存命中不代表已绘制',
+      content: '区分请求、解析、建树、框架更新、样式重算、布局和绘制。热回滚仍空白时检查行列双重 content-visibility:auto，近屏仅恢复横向可见列。用性能追踪和单节点插入对照定位 UpdateLayoutTree、祖先 :has() 与宽泛后代组合、兄弟节点挂卸引起的样式失效。先验证再收窄，不全局禁用。分离布局读写；逐格写 DOM 后读 Selection.isCollapsed 也可能强制同步布局，可改为选区变化时记录范围。'
+    },
+    {
+      id: 'aafe.rendering.scroll-acceptance', type: 'convention',
+      title: '滚动性能实施与验收：同条件比较冷、热、反向和持续加载',
+      content: '先固定数据规模、视口、设置和输入轨迹建立基线。分别报告可见内容缺失率、预览到树和分词就绪延迟、最长帧及 P95、热回滚重复解析、复杂 DOM 与总节点增长。DOM 可见性不是像素证明，P95 不能代替峰值。四层 JSON 表格可参考：整行缺失低于 1%，同输入热回滚零重复解析，常规最长帧不超过 50ms，复杂行数有界；其他场景先约定目标。覆盖复制、高亮、展开、横滚、分页及公共样式影响，明确残余风险。'
+    }
+  ];
+  return JSON.stringify(entries.map(entry => ({
+    ...entry, source: 'aafe-runtime', tags: ['性能', '滚动', 'JSON', 'performance', 'scroll', 'rendering']
+  })), null, 2) + '\n';
+}
+
 function memoryRecallerSkill() {
   return `# Skill: Memory Recaller
 
 Before architecture analysis, retrieve relevant project memory from .aafe/memory.
+For large lists, grids, trees or scroll performance, also read the package defaults
+in \`.aafe/runtime/runtime/rendering-performance.json\` before design, implementation and review.
+Maintain shared defaults in the AAFE source package and distribute via \`aafe update\`;
+never edit generated copies or replace project-specific memory.
 
 Use memory to understand:
 - project design
@@ -2180,10 +2240,6 @@ SCRIPT_NAME="$1"
 shift
 exec bash "\${SCRIPT_DIR}/\${SCRIPT_NAME}" "$@"
 `;
-}
-
-function cursorTaskCompletionHook() {
-  return taskCompletionHookScript();
 }
 
 function cursorSessionStartHook() {

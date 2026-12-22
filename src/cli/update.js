@@ -29,6 +29,9 @@ export async function runUpdateCommand(args = []) {
   }
 
   const { _workspaceLayout, ...report } = await updateCurrentProjectFromInstalledRuntime({ ...options, packageName, currentVersion });
+  if (report.status === 'pass' && !options.dryRun) {
+    await updateConfigLastUpdateTime(process.cwd(), { currentVersion });
+  }
   console.log(JSON.stringify(report, null, 2));
   if (report.status === 'fail') process.exitCode = 1;
 }
@@ -59,8 +62,8 @@ export async function runUpdateAiCommand(args = []) {
   });
 
   const timestamp = options.timestamp ?? formatAgentsUpdateDate(new Date());
-  const configUpdate = options.updateTimestamp === false
-    ? { updated: false, skipped: true, reason: 'disabled-by-flag', file: null, lastUpdateTime: null }
+  const configUpdate = options.updateTimestamp === false || report.status === 'fail'
+    ? { updated: false, skipped: true, reason: report.status === 'fail' ? 'update-failed' : 'disabled-by-flag', file: null, lastUpdateTime: null }
     : await updateConfigLastUpdateTime(installRoot, {
       timestamp,
       currentVersion,
@@ -91,6 +94,8 @@ async function updateCurrentProjectFromInstalledRuntime(options) {
     sync: true,
     force: true,
     preserveMemory: true,
+    restoreMemory: options.restoreMemory,
+    autoUpdate: options.autoUpdate,
     editors: options.editors,
     sddEnabled: options.sddEnabled,
     sddRoot: options.sddRoot,
@@ -129,6 +134,8 @@ async function updateCurrentProjectFromInstalledRuntime(options) {
         forceGeneratedFiles: true,
         preserveProjectKnowledge: true,
         preserveMemory: true,
+        restoreMemory: Boolean(options.restoreMemory),
+        autoUpdate: options.autoUpdate ?? configured.upgrade?.autoUpdate ?? false,
         idempotentWrites: true,
         submitCli: options.submitCli ?? null,
         workflowMode: options.workflowMode ?? null,
@@ -340,6 +347,9 @@ export function parseUpdateOptions(args) {
     if (arg.startsWith('--mcp-setting-sources=')) options.mcpSettingSources = arg.slice('--mcp-setting-sources='.length);
     if (arg === '--no-mcp') options.mcpEnabled = false;
     if (arg === '--interactive') options.interactive = true;
+    if (arg === '--auto-update') options.autoUpdate = true;
+    if (arg === '--no-auto-update') options.autoUpdate = false;
+    if (arg === '--restore-memory') options.restoreMemory = true;
     if (arg === '--analyze' || arg === '--force-analyze') options.analyze = true;
     if (arg === '--no-analyze') options.analyze = false;
     if (arg === '--no-global-guide') options.globalGuide = false;

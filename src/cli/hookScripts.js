@@ -36,10 +36,22 @@ const RESOLVE_AAFE = `resolve_aafe() {
 }`;
 
 /**
- * @param {{ moduleRelativePath?: string }} [ctx] set for layered installs, where
+ * @param {{ moduleRelativePath?: string, autoUpdate?: boolean }} [ctx] set for layered installs, where
  *   the hook runs from the workspace root but the project lives in a subdirectory.
  */
 export function taskCompletionHookScript(ctx = {}) {
+  // This adapter runs at sessionStart. In opt-in mode use the version gate
+  // instead of letting task-completion unconditionally reinstall an older CLI.
+  if (ctx.autoUpdate) {
+    const script = [ctx.moduleRelativePath, '.aafe/scripts/check-aafe-update.mjs']
+      .filter(Boolean).join('/').replaceAll("'", "'\\''");
+    return `#!/usr/bin/env bash
+if command -v node >/dev/null && [ -f '${script}' ]; then
+  node '${script}' --session --no-analyze </dev/null >/dev/null || echo 'AAFE auto-update failed; retry on next session.' >&2
+fi
+echo '{}'
+`;
+  }
   const moduleDir = ctx.moduleRelativePath && ctx.moduleRelativePath !== '.'
     ? [
         '',

@@ -1,6 +1,6 @@
 {
   "name": "@bkagents/agent-runtime",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Universal Frontend Architecture Runtime for architecture-aware AI coding agents.",
   "type": "module",
   "bin": {
