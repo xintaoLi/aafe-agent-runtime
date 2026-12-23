@@ -38,6 +38,7 @@ import {
 } from '../src/cli/update.js';
 import { resolveForceAnalyzeDecision } from '../src/cli/prompts.js';
 import { runMigrations } from '../src/cli/migrate.js';
+import { buildModuleBundles } from '../src/static-analysis/modules/buildBundles.js';
 import { AnalysisStorage, PRESERVED_ANALYZE_OUTPUT_DIRS } from '../src/static-analysis/storage/persist.js';
 import { UPDATE_CHECK_SCRIPT_REL, writeUpdateCheckScript } from '../src/cli/updateCheckScript.js';
 import { MemoryStore } from '../src/memory/MemoryStore.js';
@@ -152,6 +153,35 @@ assert.equal(mergeResult.mode, 'merge');
 assert.equal(mergeResult.forceMigration, null);
 await access(path.join(mergeOut, 'stale.json'));
 assert.equal(JSON.parse(await readFile(path.join(mergeOut, 'stale.json'), 'utf8')).legacy, true);
+
+// A second non-forced scan must replace a populated index, using the same
+// module bundles for the empty-scan guard and for the files it writes.
+const scan = makeContext(mergeRoot, { force: false, formats: ['json'] });
+scan.config.quiet = true;
+const indexPath = path.join(mergeOut, 'modules', 'index.json');
+const moduleIds = async () => JSON.parse(await readFile(indexPath, 'utf8')).modules.map(item => item.id);
+scan.architecture.modules = [{ id: 'module:first', name: 'first', filePaths: [] }];
+await storage.persist(scan);
+assert.deepEqual(await moduleIds(), ['first']);
+scan.architecture.modules.push({ id: 'module:second', name: 'second', filePaths: [] });
+await storage.persist(scan);
+assert.deepEqual(await moduleIds(), ['first', 'second']);
+
+const prepared = buildModuleBundles(scan);
+scan.architecture.modules = [];
+const empty = buildModuleBundles(scan);
+await storage.persist({ ...scan, moduleAnalysis: prepared });
+assert.deepEqual(await moduleIds(), ['first', 'second']);
+const previousIndex = await readFile(indexPath, 'utf8');
+await assert.rejects(storage.persist(scan), { code: 'AAFE_ANALYZE_EMPTY_GUARD' });
+scan.architecture.modules = [{ id: 'module:unused', name: 'unused', filePaths: [] }];
+await assert.rejects(storage.persist({ ...scan, moduleAnalysis: empty }), { code: 'AAFE_ANALYZE_EMPTY_GUARD' });
+assert.equal(await readFile(indexPath, 'utf8'), previousIndex);
+const forced = { ...scan, config: { ...scan.config, force: true } };
+await assert.rejects(storage.persist({ ...forced, moduleAnalysis: { bundles: {} } }), TypeError);
+assert.equal(await readFile(indexPath, 'utf8'), previousIndex);
+await storage.persist({ ...forced, moduleAnalysis: empty });
+assert.deepEqual(await moduleIds(), []);
 
 await rm(tmp, { recursive: true, force: true });
 await rm(mergeRoot, { recursive: true, force: true });

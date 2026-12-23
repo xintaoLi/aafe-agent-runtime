@@ -105,9 +105,15 @@ export class AnalysisStorage {
       console.error(`[aafe analyze] ${output} already exists; using merge. Use --force to overwrite or --skip-existing to skip.`);
     }
 
-    const incomingModuleCount = countIncomingModules(context);
-    const existingModuleCount = await countExistingModules(outAbs);
-    if (incomingModuleCount === 0 && existingModuleCount > 0 && !context.config.force) {
+    // Guard the exact bundles we will write, including refinements from the orchestrator.
+    const moduleAnalysis = context.moduleAnalysis ?? buildModuleBundles(context);
+    if (!Array.isArray(moduleAnalysis.bundles)) {
+      throw new TypeError('[aafe analyze] expected moduleAnalysis.bundles to be an array');
+    }
+    const existingModuleCount = !context.config.force && moduleAnalysis.bundles.length === 0
+      ? await countExistingModules(outAbs)
+      : 0;
+    if (existingModuleCount > 0) {
       const message =
         `[aafe analyze] refusing to overwrite ${output}: new scan found 0 modules but existing index has ${existingModuleCount}. ` +
         'Likely a bad scan (e.g. cache dirs consuming maxFiles). Fix excludes / ignore, then re-run; use --force only to intentionally wipe.';
@@ -117,11 +123,11 @@ export class AnalysisStorage {
       throw err;
     }
 
+    const files = this.buildFiles({ ...context, moduleAnalysis }, output, gate);
     const forceMigration = context.config.force
       ? await resetAnalyzeOutputForForce(outAbs)
       : null;
 
-    const files = this.buildFiles(context, output, gate);
     for (const [rel, content] of Object.entries(files)) {
       const abs = path.isAbsolute(rel) ? rel : path.join(root, rel);
       await mkdir(path.dirname(abs), { recursive: true });
@@ -396,15 +402,6 @@ export async function resetAnalyzeOutputForForce(outAbs) {
     removed.push(entry.name);
   }
   return { removed: removed.sort() };
-}
-
-function countIncomingModules(context) {
-  try {
-    const bundles = buildModuleBundles(context);
-    return Array.isArray(bundles) ? bundles.length : 0;
-  } catch {
-    return 0;
-  }
 }
 
 async function countExistingModules(outAbs) {
